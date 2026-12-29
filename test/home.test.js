@@ -33,6 +33,7 @@ test('a key: shown once, saved only as a hash, reads its models, answers, and st
   const m = await make(), k = await m.key(m.owner, { name: 'Speakle' }); assert.match(k.key, /^hai_[0-9a-f]{12}_[\w-]{43}$/); assert.match(k.url, /\/v1$/);
   const l = (await m.owner('GET', '/api/keys')).j.keys[0]; assert.equal(l.tail, k.key.slice(-4)); assert.ok(!JSON.stringify(l).includes(k.key));
   const me = (await m.ask(k.key, null, '/v1/key')).j; assert.deepEqual([me.name, me.state], ['Speakle', 'on']);
+  assert.deepEqual((await m.ask(k.key, null, '/v1/models')).j.data.map((x) => x.id), ['local/small:1b'], 'without a key of OpenRouter its models are not offered'); assert.match((await m.owner('GET', '/api/models')).j.faults.openrouter, /No OpenRouter key/); await m.owner('POST', '/api/providers/openrouter/key', { key: 'good-key' });
   const list = (await m.ask(k.key, null, '/v1/models')).j; assert.deepEqual(list.data.map((x) => x.id), ['local/small:1b', 'free/google/gemma-4-31b-it:free', 'free/openrouter/free']); assert.deepEqual([list.data[0].context_length, list.data[0].supported_parameters, list.data[0].home], [16384, ['tools'], true]); assert.equal(list.home_ai.where, 'home');
   assert.equal((await m.ask(k.key, m.q())).j.choices[0].message.content, 'Hello'); assert.equal(m.ol.asked[0].body.model, 'small:1b'); assert.equal(m.ol.asked[0].body.reasoning_effort, 'none'); assert.equal(m.ol.asked[0].headers.authorization, undefined, 'the key of the device goes nowhere');
   assert.equal((await m.ask(null, null, '/v1/models', { headers: { 'x-api-key': k.key } })).s, 200);
@@ -78,7 +79,7 @@ test('OpenRouter: free only, its key is never shown, faults are told in plain wo
 test('own model names, and keys for some models only', async () => {
   const m = await make(); assert.equal((await m.owner('POST', '/api/own', { name: 'home-chat', provider: 'ollama', model: 'small:1b', instructions: 'Be short.' })).s, 200); assert.equal((await m.owner('POST', '/api/own', { name: 'a/b', provider: 'ollama', model: 'x' })).s, 400);
   const k = await m.key(m.owner, { models: ['home-chat'] }); assert.deepEqual((await m.ask(k.key, null, '/v1/models')).j.data.map((x) => x.id), ['home-chat']); assert.equal((await m.ask(k.key, m.q('home-chat'))).s, 200); assert.deepEqual(m.ol.asked.at(-1).body.messages[0], { role: 'system', content: 'Be short.' }); assert.equal((await m.ask(k.key, m.q())).s, 403);
-  const p = await m.key(m.owner, { providers: ['openrouter'] }); assert.ok((await m.ask(p.key, null, '/v1/models')).j.data.every((x) => x.owned_by === 'openrouter')); assert.equal((await m.ask(p.key, m.q())).s, 403); await m.close();
+  const p = await m.key(m.owner, { providers: ['openrouter'] }); await m.owner('POST', '/api/providers/openrouter/key', { key: 'good-key' }); assert.ok((await m.ask(p.key, null, '/v1/models')).j.data.every((x) => x.owned_by === 'openrouter')); assert.equal((await m.ask(p.key, m.q())).s, 403); await m.close();
 });
 test('one local answer at a time, people take turns, and the chat of the website is counted for its user', async () => {
   const m = await make(), k = await m.key(); m.ol.slow = 60; assert.deepEqual((await Promise.all([1, 2, 3].map(() => m.ask(k.key, m.q())))).map((x) => x.s), [200, 200, 200]); assert.equal(m.ol.most, 1);

@@ -22,7 +22,9 @@ export class Providers {
   async list() {
     const out = [], faults = {};
     for (const p of this.all().filter((x) => x.state === 'on')) {
+      if (p.kind === 'openrouter') { const k = await this.secrets.load(p.id); if (!k || k === 'moved') { faults[p.id] = k ? 'The OpenRouter key was saved on another PC. It has to be entered again.' : 'No OpenRouter key is entered yet.'; continue; } } // what cannot answer is not offered
       let l = []; try { l = await this.offers(p); } catch (e) { faults[p.id] = e instanceof No ? e.message : p.kind === 'ollama' ? this.ollama.why || 'Ollama is not running.' : `${p.name} cannot be reached. Is the internet there?`; }
+      if (p.kind === 'ollama' && !l.length && !faults[p.id]) faults[p.id] = 'There is no Ollama model in the chosen folder yet.';
       if (p.kind !== 'ollama') { const know = new Map(l.map((m) => [m.model, m])), gone = l.length > 0; l = this.picks(p).filter((m) => !(p.kind === 'openrouter' && p.free && !isFree(m))).filter((m) => know.has(m) || !gone).map((m) => know.get(m) ?? { model: m, window: null, tools: null, sees: null, created: 0 }); }
       for (const m of l) out.push({ ...m, id: this.id(p, m.model), provider: p.id, from: p.name, home: p.kind === 'ollama' });
     }
