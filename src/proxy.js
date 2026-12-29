@@ -65,6 +65,8 @@ export class Proxy {
     const b = { ...body, model: m.model };
     if (m.instructions) { if (style === 'anthropic') b.system = typeof b.system === 'string' || !b.system ? [m.instructions, b.system].filter(Boolean).join('\n\n') : [{ type: 'text', text: m.instructions }, ...b.system]; else b.messages = [{ role: 'system', content: m.instructions }, ...(Array.isArray(b.messages) ? b.messages : [])]; }
     if (m.home && style === 'openai') {
+      // Ollama refuses a tool that names no fields
+      if (Array.isArray(b.tools)) b.tools = b.tools.map((t) => (t?.function ? { ...t, function: { ...t.function, parameters: { type: 'object', ...t.function.parameters, properties: t.function.parameters?.properties ?? {} } } } : t));
       if (b.stream === true) b.stream_options = { ...b.stream_options, include_usage: true };
       // silent thinking makes a small model very slow. The owner can switch it on
       if (!('reasoning_effort' in b) && !this.db.settings.think) { const l = await this.ollama.models().catch(() => []); if (l.find((x) => x.model === m.model.replace(/:latest$/, ''))?.think) b.reasoning_effort = 'none'; }

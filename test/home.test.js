@@ -81,6 +81,7 @@ test('own model names, and keys for some models only', async () => {
 });
 test('one local answer at a time, people take turns, and the chat of the website is counted for its user', async () => {
   const m = await make(), k = await m.key(); m.ol.slow = 60; assert.deepEqual((await Promise.all([1, 2, 3].map(() => m.ask(k.key, m.q())))).map((x) => x.s), [200, 200, 200]); assert.equal(m.ol.most, 1);
+  await m.ask(k.key, m.q('local/small:1b', { tools: [{ type: 'function', function: { name: 'time' } }] })); assert.deepEqual(m.ol.asked.at(-1).body.tools[0].function.parameters, { type: 'object', properties: {} }, 'Ollama refuses a tool without fields');
   const r = await m.owner('POST', '/api/chat', { model: 'local/small:1b', messages: [{ role: 'user', content: 'Hi' }] }); assert.match(r.j, /Hel/); assert.equal(m.app.db.used('key', 'chat').day, 1); await m.close();
 });
 test('proof before the key, unknown names are not answered, downloads, folders and backup', async () => {
