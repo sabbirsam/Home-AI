@@ -43,7 +43,7 @@ Windows may say "Windows protected your PC", because the program is not signed. 
 | Your graphics card | Good model | Size |
 |---|---|---|
 | 6 GB | `qwen3:4b-instruct` | 2.5 GB |
-| **8 GB** | **`qwen3.5:9b`** | 6.6 GB |
+| **8 GB** | **`mimo-v2.6:9b`** for code, `qwen3.5:9b` for everything | 6.6 GB |
 | 12 GB | `gemma4:12b` | 8 GB |
 | 16 GB | `gpt-oss:20b` | 14 GB |
 
@@ -101,26 +101,42 @@ Choose "OpenAI compatible". URL: `http://ADDRESS:8787/v1`, your key, and a model
 - **Users:** block, unblock, limits, new password, delete.
 - **All keys:** every key, who made it, how much it used. Block or limit it.
 - **All usage:** requests and tokens by user, key, model and provider, also as a CSV file.
-- Users see only their own keys and numbers. Nobody sees what others wrote, not even you: it is not kept.
+- Users see only their own keys and numbers. The website shows nobody the chats of others, also not to you. They are kept on this laptop, in the folder `data`, and are not encrypted there. What apps send with a key is not kept.
 
 **Limits** count for all keys of a user together, and each key can have its own. The stricter one counts. An answer that already runs is finished, so a token limit can be passed by one answer.
 
 ---
 
-## 6. Drives: the files of this laptop from your phone
-1. **Settings, Drives of this laptop:** switch it on, choose **Read** or **Read and write**, and what each drive and pen drives may do. Save with your password.
-2. On the phone: **Drives**. Enter your password once. It stays open on that device until you sign out.
+## 6. Drives: the files of this laptop, for you and for users you choose
+1. **Settings, Drives of this laptop:** switch it on, choose what is allowed at most, and what each drive and pen drives may do. Save with your password.
+2. **Drives:** enter your password once on each device. Then: search in all folders, preview pictures, videos that play at once, a music player that goes on while you look further, a look into zip, Word, Excel, PDF and text files.
+3. **Users, Drives:** give a user single folders (safest) or whole drives. Without that a user sees no drives at all.
 
-| Right | What you can do |
+| Right | What it allows |
 |---|---|
-| Off | Nothing |
-| Read | Open, search, watch, download. Folders come as a zip |
-| Read and write | Also upload, copy, rename, make folders |
+| No access | Nothing |
+| Only look | Open, see and play. No download |
+| Look and download | Also download and copy. Folders come as a zip |
+| Read and write | Also upload, copy, rename, new folders |
+| Everything, also delete | Also move and delete |
 
-- Only the owner can do this. Never other users, and never with a key.
-- Nothing can be deleted or overwritten from another device. A name that is taken gets a number.
-- A pen drive appears by itself. Some folders of Windows stay closed, because Windows does not allow them.
+- What counts is always the smallest of: your settings, the right of the user, the right of the device.
+- Deleted things go into a **bin** on the same drive (hidden folder `$HomeAI.Bin`), can be put back, and go for good after 30 days. Folders of Windows and Home AI itself cannot be moved or deleted.
+- "Only look" is no lock: what a browser shows can always be saved by somebody who knows how.
 - Every download, upload and change stands in **History**.
+
+## 6b. Chat, for every user
+- Every user has it, with all models they may use. Chats lie on this laptop, so phone and PC show the same ones. Each gets a title by itself. The three dots: pin, rename, project, archive, delete.
+- **+** adds photos and files, a folder or file of the laptop to work on directly, a skill, connectors, and web search. For all of that choose a model with "uses tools".
+- Before it changes a file or sends something it asks. "Yes, always in this chat" or the switch "Ask before changes" ends that. Deleting and paying with a connector is always asked. A changed file can be taken back with one press.
+- Microphone: one question by voice. Wave: talking back and forth. English, Bangla and Hindi are heard and spoken on this laptop, without the internet. Browsers give the microphone only on the laptop itself or with https; on a phone use the microphone key of the keyboard.
+
+## 6c. Plugins: Slack, Hostinger, Gmail and any MCP
+- **Plugins, Connect a service.** Hostinger, Ahrefs, Semrush, Notion, Linear, Jira, Canva and Stripe: press Connect and sign in on their page. Slack, Gmail and Google Calendar want your own small app once; the window shows each step. GitHub wants a token.
+- **Add, Add a connector:** any other MCP server, by address, setup text or command.
+- **Skills:** write one, upload a zip or SKILL.md, take one from GitHub, or make one with the AI.
+- Each user has own connectors. The owner can share one: three dots, Tools and rights, "For all users". They then work in your account.
+- **Speakle:** Keys, Change, "May use my connectors". Speakle then takes them over by itself.
 
 ## 7. Devices: who is connected
 Page **Devices**, for the owner:
@@ -133,11 +149,14 @@ Lost phone: **My account**, sign that device out, block it under Devices, and de
 
 ## 8. Move it to the second laptop
 1. Here: icon beside the clock, **Quit**.
-2. Copy the whole folder `home-ai`, for example to `C:\HomeAI`. Copy the model folder too, or download the model there again.
-3. There: install Ollama. Nothing else, Node.js is already inside.
+2. Copy three folders:
+   - `home-ai` (1.1 GB, with the voice), for example to `C:\HomeAI`
+   - `Ollama` (2.3 GB, the program), for example to `C:\Ollama` or `D:\Ollama`
+   - `ollama-models` (the models), to any drive with room
+3. Nothing has to be installed. Only the newest driver of the graphics card should be there.
 4. Double-click **Home AI.exe** and say yes to both questions.
-5. **Settings:** choose the model folder there.
-6. **Providers:** enter the OpenRouter key again. It was locked for the old laptop.
+5. **Settings, Ollama:** choose the model folder there. The program is found by itself when its folder is called `Ollama` and lies directly on a drive; else press Choose program.
+6. **Providers:** enter the OpenRouter key again. It was locked for the old laptop. The same goes for connectors: under **Plugins** sign in again.
 7. In Speakle: put in the new URL with the same key.
 
 Accounts, keys and usage come along in the folder `data`. To begin fresh, do not copy `data`.

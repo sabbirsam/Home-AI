@@ -17,7 +17,7 @@ export class Ollama {
   get folder() { return this.o.settings().ollamaModels || path.join(this.o.root, 'models', 'ollama'); }
   /** ollama.exe: his choice, our own folder, the usual places. */
   get exe() {
-    const own = this.o.settings().ollamaExe, n = process.platform === 'win32' ? 'ollama.exe' : 'ollama', l = [own, path.join(this.o.root, 'ollama', n), ...(process.platform === 'win32' ? [path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Ollama', n), 'C:\\HomeAI\\ollama\\ollama.exe', 'D:\\Ollama\\ollama.exe', 'C:\\Ollama\\ollama.exe'] : ['/usr/local/bin/ollama', '/usr/bin/ollama']), ...(process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, n))];
+    const own = this.o.settings().ollamaExe, n = process.platform === 'win32' ? 'ollama.exe' : 'ollama', l = [own, path.join(this.o.root, 'ollama', n), ...(process.platform === 'win32' ? [path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Ollama', n), ...[path.parse(this.o.root).root, path.parse(this.folder).root, ...[...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => l + ':\\')].map((d) => path.join(d, 'Ollama', n))] : ['/usr/local/bin/ollama', '/usr/bin/ollama']), ...(process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, n))];
     return l.find((f) => f && path.isAbsolute(f) && fs.existsSync(f)) ?? null;
   }
   async alive() { try { return (await fetch(this.url + '/api/version', { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } }
@@ -28,7 +28,7 @@ export class Ollama {
     if (!exe) { this.why = 'Ollama is not installed yet, or its folder is not known. Choose it under Settings.'; return; }
     this.orphan();
     if (await this.alive()) { this.why = `Another program uses port ${this.port}.`; return; }
-    try { fs.mkdirSync(this.folder, { recursive: true }); } catch { this.why = `The model folder ${this.folder} cannot be opened. Is the drive connected?`; return; }
+    try { fs.mkdirSync(this.folder, { recursive: true }); } catch { this.why = `The model folder ${this.folder} cannot be opened. Is the drive connected? You can choose another folder under Settings, Ollama.`; return; }
     const s = this.o.settings(), c = (this.child = spawn(exe, ['serve'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${this.port}`, OLLAMA_MODELS: this.folder, OLLAMA_CONTEXT_LENGTH: String(s.window), OLLAMA_KEEP_ALIVE: s.keep, OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NOPRUNE: '1', OLLAMA_NO_CLOUD: '1', LLAMA_ARG_CACHE_RAM: String(memo()) } }));
     c.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-4000); });
     c.on('error', (e) => { this.why = `Ollama did not start: ${e.message}`; });
