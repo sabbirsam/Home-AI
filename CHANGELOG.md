@@ -2,6 +2,11 @@
 
 Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.2.1, 30 December 2026
+
+### Repaired
+- In windows of medium width the chat ran over the right edge, and the texts under Users were squeezed.
+
 ## 1.2.0, 29 December 2026
 
 ### New
