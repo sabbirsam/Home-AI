@@ -28,7 +28,7 @@ export class Desk {
       if (/^chat\\/i.test(t) || !folders.length) { if (fresh) return { chat: true, name: w.basename(n), fresh: true }; throw new No(404, `There is no file “${n}” in this chat. There are: ${[...this.files().map((x) => x.name), ...this.places.map((p) => p.path)].join(', ') || 'none'}.`); }
       let miss; for (const p of folders) try { const r = await this.find(w.join(p.path, n), need, fresh); if (folders.length === 1 || !r.fresh) return r; miss ??= r; } catch (e) { if (e.status !== 404) throw e; miss ??= e; } if (miss instanceof Error) throw miss; return miss;
     }
-    if (!this.disk) throw new No(403, 'The drives are closed now. The owner has to open them again.');
+    if (!this.disk) throw new No(403, 'The drives are closed now. Open them again with your password on the page Drives.');
     let real, isNew = false; try { real = await this.disk.at(t, need); } catch (e) { if (e.status !== 404 || !fresh) throw e; real = await this.disk.at(t, 'write', true); isNew = true; }
     for (const p of this.places) { let base; try { base = await this.disk.at(p.path); } catch { continue; } if (real.toLowerCase() === base.toLowerCase() || (p.dir && real.toLowerCase().startsWith((base.endsWith('\\') ? base : base + '\\').toLowerCase()))) return { file: real, name: w.basename(real), fresh: isNew }; }
     throw new No(403, `“${t}” is not inside a folder that was added to this chat. Added are: ${this.places.map((p) => p.path).join(', ') || 'none'}.`);

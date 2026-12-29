@@ -1,0 +1,19 @@
+/** Markdown, built from nodes. Nothing a model writes is ever put in as HTML. */
+import { btn, copy, el } from './ui.js';
+const safe = (u) => { try { return /^https?:$/.test(new URL(u).protocol) ? u : null; } catch { return null; } }, link = (u, t) => el('a', { href: u, target: '_blank', rel: 'noreferrer noopener', textContent: t });
+export function words(t) {
+  const out = []; let at = 0; for (const m of t.matchAll(/`([^`\n]+)`|\*\*([^*\n]+(?:\*[^*\n]+)*)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"'`)\]]+[^\s<>"'`)\].,;:!?])|(?<![\p{L}\p{N}*])\*([^*\s][^*\n]*?)\*(?![\p{L}\p{N}*])|~~([^~\n]+)~~/gu)) { if (m.index > at) out.push(t.slice(at, m.index)); at = m.index + m[0].length; const [all, code, bold, name, url, bare, it, del] = m; out.push(code ? el('code', { textContent: code }) : bold ? el('strong', {}, words(bold)) : url ? (safe(url) ? link(url, name) : all) : bare ? (safe(bare) ? link(bare, bare.replace(/^https?:\/\//, '').slice(0, 60)) : all) : it ? el('em', { textContent: it }) : el('s', { textContent: del })); } if (at < t.length) out.push(t.slice(at)); return out;
+}
+const cells = (l) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((x) => x.trim().replace(/\\\|/g, '|'));
+const ITEM = /^(\s*)([-*•]|\d+[.)])\s+(.*)$/;
+function list(l) { const root = { d: -1, kids: [] }, path = [root]; for (const x of l) { const m = ITEM.exec(x); if (!m) { const k = path.at(-1); k.text += '\n' + x.trim(); continue; } const d = m[1].length; while (path.length > 1 && path.at(-1).d >= d) path.pop(); const n = { d, num: /\d/.test(m[2]) && m[2], text: m[3], kids: [] }; path.at(-1).kids.push(n); path.push(n); } const make = (k) => el(k[0].num ? 'ol' : 'ul', k[0].num ? { start: parseInt(k[0].num, 10) } : {}, k.map((n) => { const c = /^\[([ xX])\]\s+(.*)$/s.exec(n.text); return el('li', {}, c ? [c[1] === ' ' ? '☐ ' : '☑ ', ...words(c[2])] : words(n.text), n.kids.length ? make(n.kids) : null); })); return make(root.kids); }
+export function mark(t) {
+  const out = [], l = t.replace(/\r/g, '').split('\n'); let i = 0; while (i < l.length) {
+    const x = l[i], f = /^\s*(```+|~~~+)\s*([\w+#.-]*)/.exec(x); if (f) { const code = []; for (i++; i < l.length && !l[i].trim().startsWith(f[1]); i++) code.push(l[i]); i++; const s = code.join('\n'); out.push(el('div', { cls: 'code' }, el('div', { cls: 'codehead small soft' }, el('span', { textContent: f[2] || 'text' }), btn('Copy', () => copy(s), 'plain')), el('pre', {}, el('code', { textContent: s })))); continue; }
+    if (!x.trim()) { i++; continue; } const h = /^(#{1,6})\s+(.*?)#*$/.exec(x); if (h) { out.push(el(h[1].length < 3 ? 'h3' : 'h4', {}, words(h[2]))); i++; continue; } if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(x)) { out.push(el('hr')); i++; continue; }
+    if (x.includes('|') && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l[i + 1] ?? '')) { const head = cells(x), rows = []; for (i += 2; i < l.length && l[i].includes('|') && l[i].trim(); i++) rows.push(cells(l[i])); out.push(el('div', { cls: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, head.map((c) => el('th', {}, words(c))))), el('tbody', {}, rows.map((r) => el('tr', {}, r.map((c) => el('td', {}, words(c))))))))); continue; }
+    if (/^\s*>/.test(x)) { const q = []; for (; i < l.length && /^\s*>/.test(l[i]); i++) q.push(l[i].replace(/^\s*>\s?/, '')); out.push(el('blockquote', {}, mark(q.join('\n')))); continue; }
+    if (ITEM.test(x)) { const q = []; for (; i < l.length && (ITEM.test(l[i]) || (/^\s{2,}\S/.test(l[i]) && !/^\s*```/.test(l[i])) || (!l[i].trim() && ITEM.test(l[i + 1] ?? ''))); i++) if (l[i].trim()) q.push(l[i]); out.push(list(q)); continue; }
+    const p = []; for (; i < l.length && l[i].trim() && !/^\s*(```|~~~|>|#{1,6}\s)/.test(l[i]) && !(p.length && ITEM.test(l[i])); i++) p.push(l[i]); if (!p.length) p.push(l[i++]); out.push(el('p', {}, p.flatMap((y, k) => [k ? el('br') : null, ...words(y)])));
+  } return out;
+}

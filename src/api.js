@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { checkPass } from './auth.js';
 import { rights } from './devices.js';
+import { hasAny, readWho } from './files.js';
 import { LIMITS, readLimits } from './keys.js';
 import { fits, Library, MAKERS } from './library.js';
 import { ADVICE, byHand, folders, found, freeDisk, pc, pick } from './ollama.js';
@@ -16,10 +17,10 @@ export function api(app) {
   const cookie = (c, t, age) => c.res.setHeader('set-cookie', `hai=${t}; HttpOnly; SameSite=Strict; Path=/${age ? `; Max-Age=${age}` : ''}${app.https ? '; Secure' : ''}`);
   const enter = (c, u, stay) => { const s = accounts.open(u, stay, c.req.headers['user-agent'], c.ip); cookie(c, s.token, s.age); return { ok: true }; };
   const keyOut = (k, names) => ({ id: k.id, name: k.name, tail: k.tail, state: keys.state({ ...k, ustate: k.ustate ?? 'on' }), own: k.state, ends: k.ends, made: k.made, used: k.used, providers: json(k.providers), models: json(k.models), conns: !!k.conns, limits: json(k.limits, {}), use: db.used('key', k.id), ...(names ? { user: k.uname, uid: k.user } : {}) });
-  const userOut = (u) => ({ id: u.id, name: u.name, role: u.role, state: u.state, made: u.made, seen: u.seen, own: json(u.limits, {}), limits: keys.ofUser(u), use: db.used('user', u.id), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', u.id).n });
+  const userOut = (u) => ({ id: u.id, name: u.name, role: u.role, state: u.state, made: u.made, seen: u.seen, own: json(u.limits, {}), files: u.role === 'owner' ? null : readWho(json(u.files || '{}', {})), limits: keys.ofUser(u), use: db.used('user', u.id), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', u.id).n });
   const urls = () => { const s = db.settings, l = addresses(), at = s.address || (l[0] ? `http://${l[0].ip}:${app.port}` : `http://localhost:${app.port}`); return { site: at, url: at + '/v1', others: l.map((x) => ({ name: x.name, url: `http://${x.ip}:${app.port}` })) }; };
 
-  on('GET', '/api/me', (c) => { if (c.user) { const s = db.one('SELECT made, until FROM sessions WHERE hash=?', sha(c.token)); if (s && s.until - s.made > 864e5 && s.until - Date.now() < accounts.stay - 864e5) { db.run('UPDATE sessions SET until=? WHERE hash=?', Date.now() + accounts.stay, sha(c.token)); cookie(c, c.token, accounts.stay / 1000); } } return { setup: accounts.empty, local: c.local, signup: db.settings.signup, user: c.user ? { id: c.user.id, name: c.user.name, role: c.user.role } : null, limits: LIMITS, ...(c.user ? urls() : {}) }; }, 'all');
+  on('GET', '/api/me', (c) => { if (c.user) { const s = db.one('SELECT made, until FROM sessions WHERE hash=?', sha(c.token)); if (s && s.until - s.made > 864e5 && s.until - Date.now() < accounts.stay - 864e5) { db.run('UPDATE sessions SET until=? WHERE hash=?', Date.now() + accounts.stay, sha(c.token)); cookie(c, c.token, accounts.stay / 1000); } } return { setup: accounts.empty, local: c.local, signup: db.settings.signup, user: c.user ? { id: c.user.id, name: c.user.name, role: c.user.role, drives: files.set.on && (c.user.role === 'owner' || hasAny(whoOf(c.user))) } : null, limits: LIMITS, ...(c.user ? urls() : {}) }; }, 'all');
   on('POST', '/api/setup', async (c) => { if (!accounts.empty) throw new No(409, 'There is an owner already.'); if (!c.local) throw new No(403, 'The first account can only be made on the laptop Home AI runs on.'); return enter(c, await accounts.add(c.body.name, c.body.pass, 'owner', 'on'), true); }, 'all');
   on('POST', '/api/signin', async (c) => enter(c, await accounts.signIn(c.body.name, c.body.pass, c.ip), c.body.stay === true), 'all');
   on('POST', '/api/signup', async (c) => {
@@ -32,17 +33,25 @@ export function api(app) {
   on('POST', '/api/reset', async (c) => { const l = accounts.look(c.body.token, 'reset'), u = db.one('SELECT * FROM users WHERE id=?', l.user); await accounts.change(u, c.body.pass); accounts.take(c.body.token, 'reset'); return { ok: true, name: u.name }; }, 'all');
   on('POST', '/api/signout', (c) => { accounts.close(c.token); cookie(c, '', 0); c.res.setHeader('set-cookie', 'hai=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return { ok: true }; });
 
-  // ---- the drives of this laptop, only for the owner, and never more than this device may
-  const files = app.files, disk = async (c) => { OWNER(c); const d = await app.devices.allow(c, 'files'); if (!files.set.on) throw new No(403, files.why || 'Access to the drives is switched off. You can switch it on under Settings.'); if (!files.open(db, sha(c.token))) throw new No(423, 'Please enter your password.'); app.devices.note(d, 'files', c.user.name); return files.as(d.files); };
+  // ---- the drives of this laptop, for the owner and for users who got something, and never more than this device may
+  const files = app.files, whoOf = (u) => (u.role === 'owner' ? null : readWho(json(u.files || '{}', {}))), MAY = (c) => { const x = whoOf(c.user); if (x && !hasAny(x)) throw new No(403, 'The owner has not given you a drive or a folder.'); return x; }, disk = async (c) => { const who = MAY(c), d = await app.devices.allow(c, 'files'); if (!files.set.on) throw new No(403, files.why || 'Access to the drives is switched off. You can switch it on under Settings.'); if (!files.open(db, sha(c.token))) throw new No(423, 'Please enter your password.'); app.devices.note(d, 'files', c.user.name); return files.as(d.files, who); };
+  /** For the AI in a chat: null when they are closed. */
+  app.diskFor = (u, dev, session) => { const who = whoOf(u); return files.set.on && dev.files !== 'off' && (!who || hasAny(who)) && files.open(db, session) ? files.as(dev.files, who) : null; };
   const again = async (c) => { const id = `pass ${c.user.id}`; accounts.brake.check(id); if (!(await checkPass(c.body.pass ?? '', c.user.pass))) { accounts.brake.wrong(id); throw new No(403, 'The password is wrong.'); } accounts.brake.good(id); }, from = (c) => ` (${c.dev.id === 'here' ? 'this laptop' : c.ip.replace('::ffff:', '')})`;
-  on('GET', '/api/files', async (c) => { OWNER(c); return { ...files.set, why: files.why, open: files.open(db, sha(c.token)), device: c.dev.files, all: await files.as(c.dev.files).drives() }; });
-  on('POST', '/api/files/unlock', async (c) => { OWNER(c); await again(c); files.unlock(db, sha(c.token)); return { ok: true }; });
-  on('PATCH', '/api/files', async (c) => { OWNER(c); await again(c); if (files.why && c.body.on) throw new No(400, files.why); const s = files.read(c.body); db.setting({ files: s }); if (!s.on) files.lock(db); else files.unlock(db, sha(c.token)); db.log(c.user.name, `Drives of the laptop: ${s.on ? (s.mode === 'write' ? 'read and write' : 'read') : 'off'}`, Object.entries(s.drives).map(([k, v]) => `${k}: ${v}`).join(', ')); return { ok: true }; });
+  on('GET', '/api/files', async (c) => { const who = MAY(c), f = files.as(c.dev.files, who), all = await f.drives(); return { ...(who ? { on: files.set.on } : files.set), why: files.why, open: files.open(db, sha(c.token)), device: c.dev.files, all: who ? all.filter((d) => d.right !== 'off') : all, shares: await f.shares() }; });
+  on('GET', '/api/files/bin', async (c) => ({ bin: await (await disk(c)).bin() }));
+  on('POST', '/api/files/bin', async (c) => { const f = await disk(c), id = str(c.body.id, 60); if (c.body.do === 'restore') { const p = await f.restore(id); db.log(c.user.name, 'Taken out of the bin', p + from(c)); return { ok: true, path: p }; } if (c.body.do !== 'forever') throw new No(400, 'This is not possible here.'); const p = await f.forever(id); db.log(c.user.name, 'Deleted for good', p + from(c)); return { ok: true }; });
+  on('POST', '/api/files/unlock', async (c) => { MAY(c); await again(c); files.unlock(db, sha(c.token)); return { ok: true }; });
+  on('PATCH', '/api/files', async (c) => { OWNER(c); await again(c); if (files.why && c.body.on) throw new No(400, files.why); const s = files.read(c.body); db.setting({ files: s }); if (!s.on) files.lock(db); else files.unlock(db, sha(c.token)); db.log(c.user.name, `Drives of the laptop: ${s.on ? s.mode : 'off'}`, Object.entries(s.drives).map(([k, v]) => `${k}: ${v}`).join(', ')); return { ok: true }; });
+  on('GET', '/api/files/search', async (c) => { const q = c.url.searchParams; return (await disk(c)).search(q.get('at'), str(q.get('q'), 100), q.get('kind')); });
+  on('GET', '/api/files/peek', async (c) => (await disk(c)).peek(c.url.searchParams.get('at')));
+  on('GET', '/api/files/thumb', async (c) => { const b = await (await disk(c)).thumb(c.url.searchParams.get('at'), path.join(db.dir, 'thumbs')); if (!b) throw new No(404, 'There is no preview.'); c.res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': b.length, 'cache-control': 'private, max-age=86400' }); c.res.end(b); });
   on('GET', '/api/files/list', async (c) => (await disk(c)).list(c.url.searchParams.get('at')));
-  on('GET', '/api/files/get', async (c) => { const f = await disk(c), at = c.url.searchParams.get('at'), view = c.url.searchParams.has('view'); if (!c.req.headers.range) db.log(c.user.name, view ? 'File opened' : 'File downloaded', at + from(c)); await f.send(c.req, c.res, at, view); });
+  on('GET', '/api/files/get', async (c) => { const f = await disk(c), at = c.url.searchParams.get('at'), view = c.url.searchParams.has('view'); if (!c.req.headers.range && !(view && c.url.searchParams.has('quiet'))) db.log(c.user.name, view ? 'File opened' : 'File downloaded', at + from(c)); await f.send(c.req, c.res, at, view); });
   on('PUT', '/api/files/put', async (c) => { const f = await disk(c), q = c.url.searchParams, r = await f.take(c.req, q.get('at'), q.get('name')); db.log(c.user.name, 'File uploaded', r.path + from(c)); return { ok: true, name: r.name, size: r.size }; });
-  on('POST', '/api/files/do', async (c) => { const r = await (await disk(c)).act(c.body); db.log(c.user.name, r.what, r.text + from(c)); return { ok: true, ...r }; });
+  on('POST', '/api/files/do', async (c) => { const r = await (await disk(c)).act({ ...c.body, who: c.user.name }); db.log(c.user.name, r.what, r.text + from(c)); return { ok: true, ...r }; });
 
+  app.whoOf = whoOf;
   on('GET', '/api/home', async (c) => ({ use: db.used('user', c.user.id), limits: keys.ofUser(c.user), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', c.user.id).n, running: await ollama.alive(), why: ollama.why, loaded: await ollama.loaded(), ...(c.user.role === 'owner' ? { waits: db.one("SELECT count(*) n FROM users WHERE state='wait'").n, sources: providers.all().map((p) => ({ name: p.name, home: p.kind === 'ollama', on: p.state === 'on' })) } : {}) }));
   on('GET', '/api/keys', (c) => ({ keys: db.all('SELECT * FROM keys WHERE user=? ORDER BY made DESC', c.user.id).map((k) => keyOut(k)), most: c.user.role === 'owner' ? null : db.settings.keysEach }));
   on('POST', '/api/keys', (c) => ({ ...keys.make(c.user, c.body), ...urls() }));
@@ -82,6 +91,7 @@ export function api(app) {
   own('PATCH', '/api/users/:id', (c) => {
     const u = user(c);
     if ('state' in c.body) { if (u.role === 'owner') throw new No(400, 'The owner cannot be blocked.'); const s = c.body.state === 'on' ? 'on' : 'blocked'; db.run('UPDATE users SET state=? WHERE id=?', s, u.id); if (s !== 'on') { db.run('DELETE FROM sessions WHERE user=?', u.id); app.endUser(u.id); } db.log(c.user.name, s === 'on' ? (u.state === 'wait' ? 'Account approved' : 'Account unblocked') : 'Account blocked', u.name); }
+    if ('files' in c.body) { if (u.role === 'owner') throw new No(400, 'Your own rights stand under Settings.'); const f = readWho(c.body.files); db.run('UPDATE users SET files=? WHERE id=?', JSON.stringify(f), u.id); db.log(c.user.name, 'Drives of a user changed', `${u.name}: ${[...Object.entries(f.drives).map(([k, v]) => `${k} ${v}`), f.usb !== 'off' ? `pen drives ${f.usb}` : '', ...f.folders.map((x) => `${x.path} ${x.right}`)].filter(Boolean).join(', ') || 'nothing'}`); }
     if ('limits' in c.body) { db.run('UPDATE users SET limits=? WHERE id=?', JSON.stringify(readLimits(c.body.limits)), u.id); db.log(c.user.name, 'Limits of an account changed', u.name); }
     return { ok: true };
   });

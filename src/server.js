@@ -8,7 +8,7 @@ import { api } from './api.js';
 import { Chats } from './chats.js';
 import { Db } from './db.js';
 import { Devices } from './devices.js';
-import { Files } from './files.js';
+import { Files, Thumbs } from './files.js';
 import { Keys } from './keys.js';
 import { Ollama } from './ollama.js';
 import { Plugins } from './plugins.js';
@@ -28,7 +28,7 @@ export async function start(o) {
   app.ollama = o.ollama ?? new Ollama({ root: o.root, pid: path.join(o.data, 'ollama.pid'), settings: () => db.settings, port: o.ollamaPort, off: o.noOllama });
   app.net = o.net; app.providers = new Providers(db, app.ollama, secrets, o.net); app.proxy = new Proxy({ db, ollama: app.ollama, providers: app.providers, secrets, net: o.net, quiet: o.quiet });
   app.devices = new Devices({ db, ...o.devices });
-  app.files = new Files({ db, own: [path.resolve(o.data), path.join(path.resolve(o.root), 'backups')], off: o.proxy ? 'This is not possible on a server on the internet.' : '', ...o.files });
+  app.thumbs = new Thumbs(app.root); app.files = new Files({ db, thumbs: app.thumbs, own: [path.resolve(o.data), path.join(path.resolve(o.root), 'backups')], off: o.proxy ? 'This is not possible on a server on the internet.' : '', ...o.files });
   if (!secrets.has('openrouter')) db.run("UPDATE providers SET state='off' WHERE id='openrouter'");
   const brake = new Brake(), live = new Map(); // answers that run now, by key
   app.end = (key) => { for (const x of live.get(key) ?? []) x.res.destroy(); };
@@ -96,12 +96,12 @@ export async function start(o) {
     if (url.pathname.startsWith('/api/')) return void site(c);
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
     const f = files.get(url.pathname === '/' ? '/index.html' : url.pathname); if (!f) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('Not found'); }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'cache-control': 'no-cache', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }); fs.createReadStream(f).pipe(res);
+    res.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'cache-control': 'no-cache', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; media-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }); fs.createReadStream(f).pipe(res);
   });
   server.requestTimeout = 0; server.headersTimeout = 20_000; server.keepAliveTimeout = 10_000;
   await new Promise((ok, no) => { server.once('error', no); server.listen(o.port, o.host ?? '0.0.0.0', ok); }); app.port = server.address().port;
-  const tidy = () => { try { db.tidy(); app.plugins.sweep(); db.backup(app.backups); } catch (e) { app.fail(e); } }; if (!o.quietly) tidy(); const clock = setInterval(tidy, 6 * 36e5); clock.unref();
+  const tidy = () => { try { db.tidy(); app.plugins.sweep(); app.files.tidy().catch(app.fail); db.backup(app.backups); } catch (e) { app.fail(e); } }; if (!o.quietly) tidy(); const clock = setInterval(tidy, 6 * 36e5); clock.unref();
   const begun = app.ollama.start?.(); begun?.catch?.(app.fail);
-  app.close = async () => { clearInterval(clock); app.plugins.close(); app.voice.stop(); for (const j of app.chats.jobs.values()) j.stop(); await app.ollama.stop?.(); server.closeAllConnections(); await new Promise((r) => server.close(r)); db.close(); };
+  app.close = async () => { clearInterval(clock); app.plugins.close(); app.voice.stop(); app.thumbs.stop(); for (const j of app.chats.jobs.values()) j.stop(); await app.ollama.stop?.(); server.closeAllConnections(); await new Promise((r) => server.close(r)); db.close(); };
   return app;
 }

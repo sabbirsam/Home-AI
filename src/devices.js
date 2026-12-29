@@ -3,8 +3,8 @@ import { execFile } from 'node:child_process';
 import dgram from 'node:dgram';
 import dns from 'node:dns/promises';
 import { No, addresses, day, json, str } from './util.js';
-const RANK = { off: 0, read: 1, write: 2 }, ALL = { site: true, ai: true, files: 'write' }, WAIT = 'This device waits for the owner of Home AI. Ask them to allow it under Devices.';
-export const rights = (r) => ({ site: r?.site !== false, ai: r?.ai !== false, files: r?.files in RANK ? r.files : 'write' });
+const RANK = { off: 0, view: 1, read: 2, write: 3, full: 4 }, ALL = { site: true, ai: true, files: 'full' }, WAIT = 'This device waits for the owner of Home AI. Ask them to allow it under Devices.';
+export const rights = (r) => ({ site: r?.site !== false, ai: r?.ai !== false, files: r?.files in RANK ? r.files : 'full' });
 /** The neighbours in the network, from Windows. */
 export const readArp = (t) => new Map([...String(t).matchAll(/^\s*(\d+\.\d+\.\d+\.\d+)\s+((?:[0-9a-f]{2}[-:]){5}[0-9a-f]{2})\b/gim)].map((m) => [m[1], m[2].toLowerCase().replace(/-/g, ':')]).filter(([ip, mac]) => mac !== 'ff:ff:ff:ff:ff:ff' && !/^01:00:5e/.test(mac) && !/^(22[4-9]|23\d|255)\./.test(ip)));
 /** Phones make up a new number for each network, so nobody can follow them. */
