@@ -1,0 +1,7 @@
+data/
+backups/
+logs/
+ollama/
+models/
+runtime/node.exe
+*.hai

@@ -1,0 +1,134 @@
+/** What the website asks for. Every right is checked here, never only on the page. */
+import fs from 'node:fs';
+import path from 'node:path';
+import { checkPass } from './auth.js';
+import { LIMITS, readLimits } from './keys.js';
+import { ADVICE, folders, freeDisk, pc } from './ollama.js';
+import { No, addresses, day, json, sha, str } from './util.js';
+
+const OWNER = (c) => { if (c.user.role !== 'owner') throw new No(403, 'Only the owner can do this.'); };
+const back = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n + 1); return day(d.getTime()); };
+export function api(app) {
+  const { db, accounts, keys, ollama, providers, secrets } = app, routes = [];
+  const on = (how, where, f, who = 'user') => routes.push({ how, re: new RegExp('^' + where.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), f, who });
+  const cookie = (c, t, age) => c.res.setHeader('set-cookie', `hai=${t}; HttpOnly; SameSite=Strict; Path=/${age ? `; Max-Age=${age}` : ''}${app.https ? '; Secure' : ''}`);
+  const enter = (c, u, stay) => { const s = accounts.open(u, stay, c.req.headers['user-agent'], c.ip); cookie(c, s.token, s.age); return { ok: true }; };
+  const keyOut = (k, names) => ({ id: k.id, name: k.name, tail: k.tail, state: keys.state({ ...k, ustate: k.ustate ?? 'on' }), own: k.state, ends: k.ends, made: k.made, used: k.used, providers: json(k.providers), models: json(k.models), limits: json(k.limits, {}), use: db.used('key', k.id), ...(names ? { user: k.uname, uid: k.user } : {}) });
+  const userOut = (u) => ({ id: u.id, name: u.name, role: u.role, state: u.state, made: u.made, seen: u.seen, own: json(u.limits, {}), limits: keys.ofUser(u), use: db.used('user', u.id), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', u.id).n });
+  const urls = () => { const s = db.settings, l = addresses(), at = s.address || (l[0] ? `http://${l[0].ip}:${app.port}` : `http://localhost:${app.port}`); return { site: at, url: at + '/v1', others: l.map((x) => ({ name: x.name, url: `http://${x.ip}:${app.port}` })) }; };
+
+  on('GET', '/api/me', (c) => ({ setup: accounts.empty, local: c.local, signup: db.settings.signup, user: c.user ? { id: c.user.id, name: c.user.name, role: c.user.role } : null, limits: LIMITS, ...(c.user ? urls() : {}) }), 'all');
+  on('POST', '/api/setup', async (c) => { if (!accounts.empty) throw new No(409, 'There is an owner already.'); if (!c.local) throw new No(403, 'The first account can only be made on the laptop Home AI runs on.'); return enter(c, await accounts.add(c.body.name, c.body.pass, 'owner', 'on'), true); }, 'all');
+  on('POST', '/api/signin', async (c) => enter(c, await accounts.signIn(c.body.name, c.body.pass, c.ip), c.body.stay === true), 'all');
+  on('POST', '/api/signup', async (c) => {
+    if (accounts.empty) throw new No(403, 'The owner has to make their account first, on the laptop Home AI runs on.');
+    const inv = c.body.invite ? accounts.look(c.body.invite, 'invite') : null; if (!inv && !db.settings.signup) throw new No(403, 'New accounts need an invitation from the owner.');
+    accounts.brake.check(`new ${c.ip}`); const waits = db.one("SELECT count(*) n FROM users WHERE state='wait'").n; if (!inv && waits >= 50) throw new No(429, 'Too many new accounts wait already.');
+    const u = await accounts.add(c.body.name, c.body.pass, 'user', inv ? 'on' : 'wait'); accounts.brake.wrong(`new ${c.ip}`);
+    if (inv) { accounts.take(c.body.invite, 'invite'); return enter(c, u, true); } return { ok: true, waits: true };
+  }, 'all');
+  on('POST', '/api/reset', async (c) => { const l = accounts.look(c.body.token, 'reset'), u = db.one('SELECT * FROM users WHERE id=?', l.user); await accounts.change(u, c.body.pass); accounts.take(c.body.token, 'reset'); return { ok: true, name: u.name }; }, 'all');
+  on('POST', '/api/signout', (c) => { accounts.close(c.token); cookie(c, '', 0); c.res.setHeader('set-cookie', 'hai=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'); return { ok: true }; });
+
+  on('GET', '/api/home', async (c) => ({ use: db.used('user', c.user.id), limits: keys.ofUser(c.user), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', c.user.id).n, running: await ollama.alive(), why: ollama.why, loaded: await ollama.loaded(), ...(c.user.role === 'owner' ? { waits: db.one("SELECT count(*) n FROM users WHERE state='wait'").n, router: !!(await secrets.load('openrouter')), local: ollama.info.size } : {}) }));
+  on('GET', '/api/keys', (c) => ({ keys: db.all('SELECT * FROM keys WHERE user=? ORDER BY made DESC', c.user.id).map((k) => keyOut(k)), most: c.user.role === 'owner' ? null : db.settings.keysEach }));
+  on('POST', '/api/keys', (c) => ({ ...keys.make(c.user, c.body), ...urls() }));
+  const mine = (c) => { const k = db.one('SELECT k.*, u.name uname FROM keys k JOIN users u ON u.id=k.user WHERE k.id=?', c.at.id); if (!k || (k.user !== c.user.id && c.user.role !== 'owner')) throw new No(404, 'This key does not exist.'); return k; };
+  on('PATCH', '/api/keys/:id', (c) => {
+    const k = mine(c), b = c.body, other = k.user !== c.user.id;
+    if ('state' in b) { const s = b.state === 'on' ? 'on' : b.state === 'blocked' && c.user.role === 'owner' ? 'blocked' : 'paused'; if (k.state === 'blocked' && c.user.role !== 'owner') throw new No(403, 'The owner blocked this key.'); db.run('UPDATE keys SET state=? WHERE id=?', s, k.id); if (s !== 'on') app.end(k.id); db.log(c.user.name, `Key ${{ on: 'switched on', paused: 'paused', blocked: 'blocked' }[s]}`, `${k.name} (${k.uname})`); }
+    if ('name' in b) { const n = str(b.name, 40); if (!n) throw new No(400, 'Give the key a name.'); db.run('UPDATE keys SET name=? WHERE id=?', n, k.id); }
+    if ('limits' in b) { db.run('UPDATE keys SET limits=? WHERE id=?', JSON.stringify(readLimits(b.limits)), k.id); db.log(c.user.name, 'Limits of a key changed', `${k.name} (${k.uname})`); }
+    if ('ends' in b) db.run('UPDATE keys SET ends=? WHERE id=?', keys.ends(b.ends), k.id);
+    if (('models' in b || 'providers' in b) && !other) { if ('providers' in b) db.run('UPDATE keys SET providers=? WHERE id=?', keys.list(b.providers), k.id); if ('models' in b) db.run('UPDATE keys SET models=? WHERE id=?', keys.list(b.models), k.id); }
+    return { ok: true };
+  });
+  on('DELETE', '/api/keys/:id', (c) => { const k = mine(c); app.end(k.id); db.run('DELETE FROM keys WHERE id=?', k.id); const n = json(db.meta('gone') ?? '{}', {}); n[k.id] = k.name; db.put('gone', JSON.stringify(n)); db.log(c.user.name, 'Key deleted', `${k.name} (${k.uname})`); return { ok: true }; });
+  on('GET', '/api/models', async (c) => { const l = await providers.list(); return { models: l.models.filter((m) => providers.may(m, c.user, null)).map(({ users, ...m }) => m), faults: l.faults }; });
+
+  const names = () => { const m = json(db.meta('gone') ?? '{}', {}); for (const k of db.all('SELECT id,name FROM keys')) m[k.id] = k.name; m.chat = 'Chat on the website'; return m; };
+  const usage = (c) => {
+    const all = c.url.searchParams.get('scope') === 'all'; if (all) OWNER(c);
+    const n = { 7: 7, 30: 30, 365: 365 }[c.url.searchParams.get('days')] ?? 30, from = back(n), rows = db.all(`SELECT d.*, u.name uname FROM days d LEFT JOIN users u ON u.id=d.user WHERE d.day>=? ${all ? '' : 'AND d.user=?'} ORDER BY d.day`, ...(all ? [from] : [from, c.user.id])), nm = names(), sum = (f) => { const m = new Map(); for (const r of rows) { const k = f(r), x = m.get(k) ?? { name: k, n: 0, tin: 0, tout: 0 }; x.n += r.n; x.tin += r.tin; x.tout += r.tout; m.set(k, x); } return [...m.values()].sort((a, b) => b.tin + b.tout - a.tin - a.tout); };
+    const by = new Map(sum((r) => (n > 60 ? r.day.slice(0, 7) : r.day)).map((x) => [x.name, x])), time = [];
+    if (n > 60) for (let k = 11; k >= 0; k--) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - k); time.push(day(d.getTime()).slice(0, 7)); } else for (let k = n; k >= 1; k--) time.push(back(k));
+    return { rows, days: time.map((t) => by.get(t) ?? { name: t, n: 0, tin: 0, tout: 0 }), models: sum((r) => r.model), keys: sum((r) => (nm[r.key] ?? 'Deleted key') + (all ? ` (${r.uname ?? 'deleted account'})` : '')), providers: sum((r) => r.provider), ...(all ? { users: sum((r) => r.uname ?? 'Deleted account') } : {}), nm };
+  };
+  on('GET', '/api/usage', (c) => { const { rows, nm, ...u } = usage(c); return u; });
+  on('GET', '/api/usage.csv', (c) => { const { rows, nm } = usage(c), q = (v) => { const s = String(v ?? ''), t = /^[=+\-@\t]/.test(s) ? `'${s}` : s; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; }; c.res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="home-ai-usage.csv"' }); c.res.end('\ufeff' + [['Day', 'User', 'Key', 'Provider', 'Model', 'Requests', 'Tokens in', 'Tokens out'], ...rows.map((r) => [r.day, r.uname, nm[r.key] ?? 'Deleted key', r.provider, r.model, r.n, r.tin, r.tout])].map((l) => l.map(q).join(',')).join('\r\n')); });
+
+  on('GET', '/api/account', (c) => ({ name: c.user.name, made: c.user.made, limits: keys.ofUser(c.user), sessions: db.all('SELECT hash,made,seen,agent,ip FROM sessions WHERE user=? AND until>? ORDER BY seen DESC', c.user.id, Date.now()).map((s) => ({ id: s.hash.slice(0, 12), made: s.made, seen: s.seen, agent: s.agent, ip: s.ip, here: s.hash === sha(c.token) })) }));
+  on('POST', '/api/account/pass', async (c) => { accounts.brake.check(`pass ${c.user.id}`); if (!(await checkPass(c.body.old ?? '', c.user.pass))) { accounts.brake.wrong(`pass ${c.user.id}`); throw new No(403, 'Your old password is wrong.'); } await accounts.change(c.user, c.body.pass, sha(c.token)); return { ok: true }; });
+  on('DELETE', '/api/account/sessions/:id', (c) => { db.run('DELETE FROM sessions WHERE user=? AND substr(hash,1,12)=? AND hash<>?', c.user.id, c.at.id, sha(c.token)); return { ok: true }; });
+
+  // ---- only the owner
+  const own = (how, where, f) => on(how, where, (c) => { OWNER(c); return f(c); });
+  own('GET', '/api/users', () => ({ users: db.all("SELECT * FROM users ORDER BY state='wait' DESC, role='owner' DESC, name").map(userOut) }));
+  const user = (c) => { const u = db.one('SELECT * FROM users WHERE id=?', Number(c.at.id)); if (!u) throw new No(404, 'This account does not exist.'); return u; };
+  own('PATCH', '/api/users/:id', (c) => {
+    const u = user(c);
+    if ('state' in c.body) { if (u.role === 'owner') throw new No(400, 'The owner cannot be blocked.'); const s = c.body.state === 'on' ? 'on' : 'blocked'; db.run('UPDATE users SET state=? WHERE id=?', s, u.id); if (s !== 'on') { db.run('DELETE FROM sessions WHERE user=?', u.id); app.endUser(u.id); } db.log(c.user.name, s === 'on' ? (u.state === 'wait' ? 'Account approved' : 'Account unblocked') : 'Account blocked', u.name); }
+    if ('limits' in c.body) { db.run('UPDATE users SET limits=? WHERE id=?', JSON.stringify(readLimits(c.body.limits)), u.id); db.log(c.user.name, 'Limits of an account changed', u.name); }
+    return { ok: true };
+  });
+  own('DELETE', '/api/users/:id', (c) => { const u = user(c); if (u.role === 'owner') throw new No(400, 'The owner cannot be deleted.'); app.endUser(u.id); db.run('DELETE FROM users WHERE id=?', u.id); db.log(c.user.name, 'Account deleted', u.name); return { ok: true }; });
+  own('POST', '/api/users/:id/link', (c) => { const u = user(c), t = accounts.link('reset', u.id); db.log(c.user.name, 'Link for a new password made', u.name); return { link: `${urls().site}/#reset=${t}` }; });
+  own('POST', '/api/invite', (c) => { const t = accounts.link('invite'); db.log(c.user.name, 'Invitation made'); return { link: `${urls().site}/#invite=${t}` }; });
+  own('GET', '/api/allkeys', () => ({ keys: db.all('SELECT k.*, u.name uname, u.state ustate FROM keys k JOIN users u ON u.id=k.user ORDER BY k.made DESC').map((k) => keyOut(k, true)) }));
+  own('GET', '/api/history', () => ({ history: db.all('SELECT at,who,what,detail FROM history ORDER BY id DESC LIMIT 500') }));
+
+  const provOut = async (p) => { const k = p.kind === 'ollama' ? null : await secrets.load(p.id); return { id: p.id, name: p.name, kind: p.kind, url: p.url, on: p.state === 'on', free: !!p.free, key: k && k !== 'moved' ? k.slice(-4) : null, moved: k === 'moved' }; };
+  own('GET', '/api/providers', async () => ({ providers: await Promise.all(providers.all().map(provOut)), ollama: { exe: ollama.exe, folder: ollama.folder, free: freeDisk(ollama.folder), running: await ollama.alive(), why: ollama.why, loaded: await ollama.loaded() } }));
+  own('PATCH', '/api/providers/:id', (c) => { const p = providers.get(c.at.id); if ('on' in c.body) db.run('UPDATE providers SET state=? WHERE id=?', c.body.on ? 'on' : 'off', p.id); if ('free' in c.body && p.kind === 'openrouter') db.run('UPDATE providers SET free=? WHERE id=?', c.body.free === false ? 0 : 1, p.id); db.log(c.user.name, 'Provider changed', `${p.name}: ${JSON.stringify(c.body).slice(0, 80)}`); return { ok: true }; });
+  own('POST', '/api/providers/:id/key', async (c) => { const p = providers.get(c.at.id), k = str(c.body.key, 500); if (p.kind === 'ollama') throw new No(400, 'Ollama needs no key.'); if (!k || /\s/.test(k)) throw new No(400, 'Paste the key first.'); const r = await providers.test(p, k); await secrets.set(p.id, k); providers.lists.delete(p.id); db.log(c.user.name, 'Provider key saved', p.name); return { ok: true, ...r }; });
+  own('POST', '/api/providers/:id/test', async (c) => { const p = providers.get(c.at.id), k = await secrets.load(p.id); if (k === 'moved') throw new No(400, 'This key was saved on another PC. Enter it again.'); if (!k) throw new No(400, 'No key is saved yet.'); return { ok: true, ...(await providers.test(p, k)) }; });
+  own('DELETE', '/api/providers/:id/key', (c) => { const p = providers.get(c.at.id); secrets.remove(p.id); db.log(c.user.name, 'Provider key removed', p.name); return { ok: true }; });
+  own('POST', '/api/providers', async (c) => {
+    const name = str(c.body.name, 40), id = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''), k = str(c.body.key, 500); let u; try { u = new URL(str(c.body.url, 300)); } catch { throw new No(400, 'The address is not valid. It looks like https://…/v1.'); }
+    if (!id || ['ollama', 'openrouter', 'local', 'free'].includes(id) || db.one('SELECT 1 x FROM providers WHERE id=?', id)) throw new No(400, 'Choose another name.');
+    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(u.hostname))) throw new No(400, 'The address must begin with https.');
+    if (u.username || u.password || u.search) throw new No(400, 'Give only the address, and the key in its own field.');
+    const p = { id, name, kind: 'openai', url: u.href.replace(/\/+$/, '') }; await providers.test(p, k); db.run("INSERT INTO providers(id,name,kind,url,state,free) VALUES(?,?,'openai',?,'on',0)", id, name, p.url); if (k) await secrets.set(id, k); db.log(c.user.name, 'Provider added', name); return { ok: true, id };
+  });
+  own('DELETE', '/api/providers/:id', (c) => { const p = providers.get(c.at.id); if (p.kind !== 'openai') throw new No(400, 'This one is built in. Switch it off instead.'); db.run('DELETE FROM providers WHERE id=?', p.id); secrets.remove(p.id); db.log(c.user.name, 'Provider deleted', p.name); return { ok: true }; });
+  own('GET', '/api/offers/:id', async (c) => { const p = providers.get(c.at.id), pick = new Set(providers.picks(p)); let l; try { l = await providers.offers(p, c.url.searchParams.has('fresh')); } catch (e) { throw e instanceof No ? e : new No(502, p.kind === 'ollama' ? ollama.why || 'Ollama is not running.' : `${p.name} cannot be reached. Is the internet there?`); } const seen = new Set(l.map((m) => m.model)); return { models: [...l.filter((m) => p.kind !== 'openrouter' || !p.free || m.free).map((m) => ({ ...m, id: providers.id(p, m.model), on: p.kind === 'ollama' || pick.has(m.model) })), ...(p.kind === 'ollama' ? [] : [...pick].filter((m) => !seen.has(m)).map((m) => ({ model: m, id: providers.id(p, m), on: true, gone: true })))] }; });
+  own('POST', '/api/picks', (c) => { const p = providers.get(str(c.body.provider)), m = str(c.body.model, 200); if (p.kind === 'ollama' || !m) throw new No(400, 'This is not needed here.'); if (c.body.on) db.run('INSERT OR IGNORE INTO picks VALUES(?,?)', p.id, m); else db.run('DELETE FROM picks WHERE provider=? AND model=?', p.id, m); return { ok: true }; });
+  own('GET', '/api/own', () => ({ models: db.all('SELECT * FROM models ORDER BY name').map((m) => ({ ...m, users: json(m.users) })) }));
+  const model = (c, old) => {
+    const name = str(c.body.name, 40).toLowerCase(), p = providers.get(str(c.body.provider)), m = str(c.body.model, 200), users = Array.isArray(c.body.users) && c.body.users.length ? JSON.stringify(c.body.users.map(Number).filter(Number.isInteger)) : null;
+    if (!/^[a-z0-9][a-z0-9._-]{1,38}$/.test(name)) throw new No(400, 'The name needs 2 to 39 small letters, numbers or -.'); if (!m) throw new No(400, 'Choose the model of the provider.');
+    if (name !== old && db.one('SELECT 1 x FROM models WHERE name=?', name)) throw new No(409, 'This name is taken.');
+    db.tx(() => { if (old) db.run('DELETE FROM models WHERE name=?', old); db.run('INSERT INTO models(name,provider,model,instructions,users,state) VALUES(?,?,?,?,?,?)', name, p.id, m, str(c.body.instructions, 4000), users, c.body.state === 'off' ? 'off' : 'on'); if (p.kind !== 'ollama') db.run('INSERT OR IGNORE INTO picks VALUES(?,?)', p.id, m); });
+    db.log(c.user.name, old ? 'Model changed' : 'Model made', name); return { ok: true, name };
+  };
+  own('POST', '/api/own', (c) => model(c));
+  own('PATCH', '/api/own/:name', (c) => { if (!db.one('SELECT 1 x FROM models WHERE name=?', c.at.name)) throw new No(404, 'This model does not exist.'); return model(c, c.at.name); });
+  own('DELETE', '/api/own/:name', (c) => { db.run('DELETE FROM models WHERE name=?', c.at.name); db.log(c.user.name, 'Model deleted', c.at.name); return { ok: true }; });
+
+  const pull = () => { const p = ollama.pull; return p ? { name: p.name, text: p.text, part: p.part, got: p.got, total: p.total, done: p.done, ok: p.ok } : null; };
+  own('GET', '/api/local', async () => { const p = pc(), have = await ollama.models().catch(() => null), gb = p.gpu?.gb ?? 0; return { pc: p, folder: ollama.folder, free: freeDisk(ollama.folder), running: have !== null, why: ollama.why, models: have ?? [], loaded: await ollama.loaded(), pull: pull(), advice: ADVICE.map((a) => ({ ...a, fits: gb ? a.need <= gb : a.gb <= p.ram / 4, have: !!have?.some((m) => m.model === a.name) })) }; });
+  own('GET', '/api/pull', () => ({ pull: pull() }));
+  own('POST', '/api/pull', async (c) => { await ollama.get(c.body.name); db.log(c.user.name, 'Model download started', str(c.body.name)); return { pull: pull() }; });
+  own('POST', '/api/pull/stop', () => { ollama.pull?.stop(); return { ok: true }; });
+  own('POST', '/api/local/delete', async (c) => { const n = str(c.body.name); await ollama.remove(n); db.log(c.user.name, 'Model deleted from the disk', n); return { ok: true }; });
+  own('GET', '/api/folders', (c) => folders(c.url.searchParams.get('at') ?? ''));
+  own('POST', '/api/folders', (c) => { const n = str(c.body.name, 80), at = path.resolve(str(c.body.at, 400)); if (!n || /[<>:"/\\|?*]|^\.+$/.test(n)) throw new No(400, 'This name is not possible for a folder.'); const p = path.join(at, n); try { fs.mkdirSync(p); } catch { throw new No(400, 'The folder could not be made.'); } return folders(p); });
+  own('GET', '/api/settings', () => ({ settings: db.settings, exe: ollama.exe, folder: ollama.folder, free: freeDisk(ollama.folder), port: app.port, pc: pc(), ...urls(), backups: app.backups, version: app.version }));
+  own('PATCH', '/api/settings', async (c) => {
+    const b = c.body, s = {}, was = db.settings;
+    if ('signup' in b) s.signup = b.signup === true; if ('think' in b) s.think = b.think === true;
+    if ('keysEach' in b) s.keysEach = Math.min(1000, Math.max(1, Number(b.keysEach) || 20));
+    if ('limits' in b) s.limits = { ...Object.fromEntries(Object.keys(LIMITS).map((k) => [k, null])), ...readLimits(b.limits) };
+    if ('window' in b) s.window = Math.min(262144, Math.max(2048, Number(b.window) || 16384));
+    if ('keep' in b) s.keep = ['5m', '30m', '2h', '-1'].includes(b.keep) ? b.keep : '30m';
+    if ('address' in b) { const a = str(b.address, 200); if (a) { let u; try { u = new URL(a); } catch { throw new No(400, 'The address is not valid.'); } s.address = u.origin; } else s.address = ''; }
+    if ('ollamaModels' in b) { const f = str(b.ollamaModels, 400); if (f && (!path.isAbsolute(f) || !fs.existsSync(f))) throw new No(400, 'This model folder does not exist.'); s.ollamaModels = f; }
+    if ('ollamaExe' in b) { const f = str(b.ollamaExe, 400); if (f && (!/(^|[\\/])ollama(\.exe)?$/i.test(f) || !path.isAbsolute(f) || !fs.existsSync(f))) throw new No(400, 'Choose the program ollama.exe.'); s.ollamaExe = f; }
+    if (('ollamaModels' in s || 'ollamaExe' in s) && ollama.pull && !ollama.pull.done) throw new No(409, 'A model is being downloaded. Wait, or stop it first.');
+    db.setting(s); db.log(c.user.name, 'Settings changed', Object.keys(s).join(', '));
+    if (['ollamaModels', 'ollamaExe', 'window', 'keep'].some((k) => k in s && s[k] !== was[k])) await ollama.again();
+    return { ok: true, why: ollama.why };
+  });
+  own('POST', '/api/ollama/again', async () => { await ollama.again(); return { ok: !ollama.why, why: ollama.why }; });
+  return routes;
+}

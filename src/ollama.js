@@ -1,0 +1,99 @@
+/** Our own Ollama: on its own port, only for this PC, with the model folder the owner chose. An Ollama that runs for something else is left alone. */
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { No } from './util.js';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const NAME = /^(?:hf\.co\/)?[\w.-]+(?:\/[\w.-]+){0,2}(?::[\w.-]+)?$/;
+export const freeDisk = (p) => { for (let at = path.resolve(p); ; at = path.dirname(at)) { try { const s = fs.statfsSync(at); return s.bavail * s.bsize; } catch { if (path.dirname(at) === at) return null; } } };
+
+export class Ollama {
+  constructor(o) { this.o = o; this.port = o.port ?? 11470; this.child = null; this.why = ''; this.tail = ''; this.pull = null; this.info = new Map(); this.starting = null; }
+  get url() { return `http://127.0.0.1:${this.port}`; }
+  get folder() { return this.o.settings().ollamaModels || path.join(this.o.root, 'models', 'ollama'); }
+  /** ollama.exe: his choice, our own folder, the usual places. */
+  get exe() {
+    const own = this.o.settings().ollamaExe, n = process.platform === 'win32' ? 'ollama.exe' : 'ollama', l = [own, path.join(this.o.root, 'ollama', n), ...(process.platform === 'win32' ? [path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Ollama', n), 'C:\\HomeAI\\ollama\\ollama.exe', 'D:\\Ollama\\ollama.exe', 'C:\\Ollama\\ollama.exe'] : ['/usr/local/bin/ollama', '/usr/bin/ollama']), ...(process.env.PATH ?? '').split(path.delimiter).map((d) => path.join(d, n))];
+    return l.find((f) => f && path.isAbsolute(f) && fs.existsSync(f)) ?? null;
+  }
+  async alive() { try { return (await fetch(this.url + '/api/version', { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } }
+  start() { return (this.starting ??= this.begin().finally(() => { this.starting = null; })); }
+  async begin() {
+    if (this.o.off) return; if (this.child && (await this.alive())) return;
+    const exe = this.exe; this.why = '';
+    if (!exe) { this.why = 'Ollama is not installed yet, or its folder is not known. Choose it under Settings.'; return; }
+    this.orphan();
+    if (await this.alive()) { this.why = `Another program uses port ${this.port}.`; return; }
+    try { fs.mkdirSync(this.folder, { recursive: true }); } catch { this.why = `The model folder ${this.folder} cannot be opened. Is the drive connected?`; return; }
+    const s = this.o.settings(), c = (this.child = spawn(exe, ['serve'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${this.port}`, OLLAMA_MODELS: this.folder, OLLAMA_CONTEXT_LENGTH: String(s.window), OLLAMA_KEEP_ALIVE: s.keep, OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NOPRUNE: '1', OLLAMA_NO_CLOUD: '1' } }));
+    c.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-4000); });
+    c.on('error', (e) => { this.why = `Ollama did not start: ${e.message}`; });
+    c.on('exit', () => { if (this.child !== c) return; this.child = null; if (!this.stopped) { this.why = 'Ollama ended. It is started again.'; setTimeout(() => { if (!this.stopped) this.start(); }, 5000).unref(); } });
+    fs.writeFileSync(this.o.pid, String(c.pid));
+    for (let n = 0; n < 240 && this.child === c; n++) { if (await this.alive()) { this.why = ''; return; } await wait(250); }
+    if (this.child === c) this.why ||= 'Ollama does not answer.';
+  }
+  /** One that stayed behind after a crash. Only when it really is ours. */
+  orphan() {
+    let pid; try { pid = Number(fs.readFileSync(this.o.pid, 'utf8')); fs.unlinkSync(this.o.pid); } catch { return; }
+    if (!(pid > 0) || process.platform !== 'win32') return;
+    try { if (/^"ollama\.exe"/i.test(execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], { windowsHide: true, encoding: 'utf8' }))) execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch { /* gone already */ }
+  }
+  async stop() { this.stopped = true; this.pull?.stop?.(); const c = this.child; this.child = null; if (c) { if (process.platform === 'win32') await new Promise((ok) => execFile('taskkill', ['/PID', String(c.pid), '/T', '/F'], { windowsHide: true }, () => ok())); else c.kill(); } fs.rmSync(this.o.pid, { force: true }); this.stopped = false; }
+  async again() { await this.stop(); await this.starting; await this.stop(); this.info.clear(); // a start that still ran must not count for the new settings
+    await this.start(); }
+
+  async ask(p, body, ms = 10_000) { const r = await fetch(this.url + p, { method: body ? 'POST' : 'GET', body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `Ollama answered ${r.status}`); return r.json(); }
+  /** Models in the folder that can talk. Those that run at Ollama's own cloud are left out: they are not at home. */
+  async models() {
+    const l = (await this.ask('/api/tags')).models ?? [], out = [];
+    for (const m of l) {
+      if (m.remote_host || /cloud$/i.test(m.name)) continue;
+      let i = this.info.get(m.digest);
+      if (!i) { const s = await this.ask('/api/show', { model: m.name }).catch(() => null); if (!s) continue; const k = Object.keys(s.model_info ?? {}).find((x) => x.endsWith('.context_length')); i = { can: s.capabilities ?? ['completion'], most: Number(s.model_info?.[k]) || 4096, params: s.details?.parameter_size ?? '' }; this.info.set(m.digest, i); }
+      if (!i.can.includes('completion')) continue;
+      out.push({ model: m.name.replace(/:latest$/, ''), size: m.size, created: Math.round(Date.parse(m.modified_at) / 1000) || 0, window: Math.min(this.o.settings().window, i.most), tools: i.can.includes('tools'), sees: i.can.includes('vision'), think: i.can.includes('thinking'), params: i.params });
+    }
+    return out;
+  }
+  async loaded() { return ((await this.ask('/api/ps', null, 2000).catch(() => null))?.models ?? []).map((m) => ({ name: m.name, size: m.size, gpu: m.size ? Math.round((100 * (m.size_vram ?? 0)) / m.size) : 0 })); }
+  async remove(name) { const r = await fetch(this.url + '/api/delete', { method: 'DELETE', body: JSON.stringify({ model: name }), signal: AbortSignal.timeout(30_000) }); if (!r.ok) throw new No(404, 'This model is not in the folder.'); }
+  /** Downloads a model into the folder. One at a time. */
+  async get(raw) {
+    const name = String(raw ?? '').trim();
+    if (!NAME.test(name) || name.length > 150) throw new No(400, 'Write the name as on ollama.com, for example qwen3.5:9b.');
+    if (/cloud$/i.test(name)) throw new No(400, 'This model runs at Ollama on the internet, not on this laptop.');
+    if (this.pull && !this.pull.done) throw new No(409, `${this.pull.name} is still coming. One at a time.`);
+    if (!(await this.alive())) throw new No(503, this.why || 'Ollama is not running.');
+    const stop = new AbortController(), p = (this.pull = { name, text: 'Starting', part: 0, total: 0, got: 0, done: false, ok: false, stop: () => stop.abort() });
+    (async () => {
+      const r = await fetch(this.url + '/api/pull', { method: 'POST', body: JSON.stringify({ model: name }), signal: stop.signal });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'It could not be downloaded.');
+      const seen = new Map(); let rest = '';
+      for await (const c of r.body.pipeThrough(new TextDecoderStream())) {
+        const l = (rest + c).split('\n'); rest = l.pop();
+        for (const x of l.filter(Boolean)) {
+          const j = JSON.parse(x); if (j.error) throw new Error(j.error);
+          if (j.total) { seen.set(j.digest, [j.completed ?? 0, j.total]); p.got = [...seen.values()].reduce((n, v) => n + v[0], 0); p.total = [...seen.values()].reduce((n, v) => n + v[1], 0); p.part = Math.floor((100 * p.got) / p.total); const free = freeDisk(this.folder); if (free !== null && p.total - p.got > free - 1e9) { stop.abort(); throw new Error(`Not enough space in ${this.folder}. It needs ${((p.total - p.got) / 1e9).toFixed(1)} GB more.`); } }
+          p.text = j.status === 'success' ? 'Done' : j.total ? 'Downloading' : String(j.status ?? '').slice(0, 80); if (j.status === 'success') p.ok = true;
+        }
+      }
+      if (!p.ok) throw new Error('The download ended too early. Start it again, it goes on where it stopped.');
+    })().catch((e) => { p.text = p.ok ? p.text : e.name === 'AbortError' ? 'Stopped. Start it again and it goes on.' : /file does not exist|not found/i.test(e.message) ? 'There is no model with this name.' : e.message; }).finally(() => { p.done = true; });
+  }
+}
+/** What this laptop can carry. */
+export function pc() {
+  let gpu = null; try { const [name, mb] = execFileSync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], { windowsHide: true, encoding: 'utf8', timeout: 5000 }).trim().split('\n')[0].split(',').map((x) => x.trim()); gpu = { name, gb: Math.round(Number(mb) / 1024) }; } catch { /* no NVIDIA card */ }
+  return { name: os.hostname(), cpu: os.cpus()[0]?.model.trim() ?? '', ram: Math.round(os.totalmem() / 1e9), gpu };
+}
+/** Good ones for tools and talk, by size. need: graphics memory to run fast, with room for the talk. */
+export const ADVICE = [['qwen3.5:2b', 2.7, 4], ['qwen3:4b-instruct', 2.5, 5], ['qwen3.5:4b', 3.3, 6], ['qwen3:8b', 5.2, 8], ['qwen3.5:9b', 6.6, 8], ['gemma4:12b', 8, 12], ['gpt-oss:20b', 14, 16], ['qwen3-coder:30b', 19, 24]].map(([name, gb, need]) => ({ name, gb, need }));
+/** Folders of this PC, for choosing one on the website. */
+export function folders(at) {
+  if (!at) { if (process.platform !== 'win32') at = '/'; else return { at: '', up: null, list: [...'CDEFGHIJKLMNOPQRSTUVWXYZAB'].map((l) => l + ':\\').filter((d) => fs.existsSync(d)).map((d) => ({ name: d, path: d, free: freeDisk(d) })) }; }
+  const p = path.resolve(at); let l; try { l = fs.readdirSync(p, { withFileTypes: true }); } catch { throw new No(400, 'This folder cannot be opened.'); }
+  const models = fs.existsSync(path.join(p, 'manifests')) && fs.existsSync(path.join(p, 'blobs'));
+  return { at: p, up: path.dirname(p) === p ? '' : path.dirname(p), free: freeDisk(p), models, exe: l.some((f) => /^ollama(\.exe)?$/i.test(f.name) && f.isFile()) ? path.join(p, l.find((f) => /^ollama(\.exe)?$/i.test(f.name)).name) : null, list: l.filter((f) => f.isDirectory() && !/^(\$|System Volume Information$|\.)/.test(f.name)).map((f) => ({ name: f.name, path: path.join(p, f.name) })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 500) };
+}
