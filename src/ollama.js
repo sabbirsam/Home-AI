@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pieces } from './library.js';
+import { MODES } from './system.js';
 import { No } from './util.js';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const NAME = /^(?:hf\.co\/)?[\w.-]+(?:\/[\w.-]+){0,2}(?::[\w.-]+)?$/;
@@ -29,8 +30,8 @@ export class Ollama {
     this.orphan();
     if (await this.alive()) { this.why = `Another program uses port ${this.port}.`; return; }
     try { fs.mkdirSync(this.folder, { recursive: true }); } catch { this.why = `The model folder ${this.folder} cannot be opened. Is the drive connected? You can choose another folder under Settings, Ollama.`; return; }
-    const s = this.o.settings(), c = (this.child = spawn(exe, ['serve'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${this.port}`, OLLAMA_MODELS: this.folder, OLLAMA_CONTEXT_LENGTH: String(s.window), OLLAMA_KEEP_ALIVE: s.keep, OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NOPRUNE: '1', OLLAMA_NO_CLOUD: '1', LLAMA_ARG_CACHE_RAM: String(memo()) } }));
-    this.device = null; c.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-4000); if (!this.device?.card) for (const x of this.tail.matchAll(/msg="inference compute"[^\n]*?library=(\S+)[^\n]*\n/g)) this.device = readDevice(x[0]); });
+    const s = this.o.settings(), c = (this.child = spawn(exe, ['serve'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${this.port}`, OLLAMA_MODELS: this.folder, OLLAMA_CONTEXT_LENGTH: String(s.window), OLLAMA_KEEP_ALIVE: s.keep, OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NOPRUNE: '1', OLLAMA_NO_CLOUD: '1', LLAMA_ARG_CACHE_RAM: String(memo()), ...(MODES[s.graphics]?.env ?? {}) } }));
+    this.device = null; c.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-20_000); this.device = best([...this.tail.matchAll(/msg="inference compute"[^\n]*\n/g)].map((x) => readDevice(x[0]))) ?? this.device; });
     c.on('error', (e) => { this.why = `Ollama did not start: ${e.message}`; });
     c.on('exit', () => { if (this.child !== c) return; this.child = null; if (!this.stopped) { this.why = 'Ollama ended. It is started again.'; setTimeout(() => { if (!this.stopped) this.start(); }, 5000).unref(); } });
     fs.writeFileSync(this.o.pid, String(c.pid));
@@ -98,7 +99,9 @@ export async function byHand(raw, folder, net = fetch) {
   return { name, folder: dir, total: l.reduce((n, x) => n + x.size, 0), files: l.filter((x) => x.size > 5e7).map((x) => { const file = x.digest.replace(':', '-'), has = size(path.join(dir, file)); return { url: `${base}/blobs/${x.digest}`, file, size: x.size, state: has === x.size ? 'there' : has >= 0 ? 'wrong' : 'missing' }; }) };
 }
 /** “inference compute … library=CUDA … description="NVIDIA …" … driver=13.3 … total="6.0 GiB"”: what Ollama really calculates with. */
-export function readDevice(l) { const f = (k) => new RegExp(`(?:^|\\s)${k}=(?:"([^"]*)"|(\\S+))`).exec(l), v = (k) => { const m = f(k); return m ? m[1] ?? m[2] : ''; }, lib = v('library'); return { card: !!lib && !/^cpu$/i.test(lib), lib, name: v('description') || v('name'), driver: v('driver'), total: v('total') }; }
+export function readDevice(l) { const f = (k) => new RegExp(`(?:^|\\s)${k}=(?:"([^"]*)"|(\\S+))`).exec(l), v = (k) => { const m = f(k); return m ? m[1] ?? m[2] : ''; }, lib = v('library'); return { card: !!lib && !/^cpu$/i.test(lib), lib, name: v('description') || v('name'), driver: v('driver'), total: v('total'), own: v('type') === 'discrete' }; }
+/** The strongest of them: a card of its own before the chip inside the processor, then the most memory. */
+export const best = (l) => l.filter((x) => x.lib).sort((a, b) => Number(b.card) - Number(a.card) || Number(b.own) - Number(a.own) || (parseFloat(b.total) || 0) - (parseFloat(a.total) || 0))[0] ?? null;
 /** All graphics cards Windows knows, with their drivers. */
 export function cards() { if (process.platform !== 'win32') return []; try { return [JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; @(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,Status) | ConvertTo-Json -Compress"], { windowsHide: true, encoding: 'utf8', timeout: 15_000 }))].flat().map((x) => ({ name: x.Name, driver: x.DriverVersion, ok: x.Status === 'OK' })); } catch { return []; } }
 /** Why a model runs on the processor, in plain words. '' when all is well. */

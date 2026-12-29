@@ -50,6 +50,6 @@ export class Keys {
   about(k) {
     const l = this.limits(k), a = this.db.used('key', k.id), u = this.db.used('user', k.user), own = json(k.limits, {}), all = this.ofUser(k), left = {};
     for (const x of ['day', 'tokensDay', 'tokensMonth', 'netDay']) { const v = [typeof own[x] === 'number' ? own[x] - a[x] : null, typeof all[x] === 'number' ? all[x] - u[x] : null].filter((y) => y !== null); left[x] = v.length ? Math.max(0, Math.min(...v)) : null; }
-    return { name: k.name, state: this.state(k), connectors: !!k.conns, ends: k.ends, limits: { requests_minute: l.minute, requests_day: l.day, tokens_day: l.tokensDay, tokens_month: l.tokensMonth, internet_day: l.netDay }, left: { requests_day: left.day, tokens_day: left.tokensDay, tokens_month: left.tokensMonth, internet_day: left.netDay } };
+    return { name: k.name, state: this.state(k), connectors: !!k.conns, laptop: k.role === 'owner' ? k.laptop : '', ends: k.ends, limits: { requests_minute: l.minute, requests_day: l.day, tokens_day: l.tokensDay, tokens_month: l.tokensMonth, internet_day: l.netDay }, left: { requests_day: left.day, tokens_day: left.tokensDay, tokens_month: left.tokensMonth, internet_day: left.netDay } };
   }
 }

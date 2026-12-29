@@ -7,6 +7,7 @@ import { hasAny, readWho } from './files.js';
 import { LIMITS, readLimits } from './keys.js';
 import { fits, Library, MAKERS } from './library.js';
 import { ADVICE, byHand, cards, slowWhy, folders, found, freeDisk, pc, pick } from './ollama.js';
+import { MODES } from './system.js';
 import { No, addresses, day, json, sha, str } from './util.js';
 
 const OWNER = (c) => { if (c.user.role !== 'owner') throw new No(403, 'Only the owner can do this.'); };
@@ -16,7 +17,7 @@ export function api(app) {
   const on = (how, where, f, who = 'user') => routes.push({ how, where, re: new RegExp('^' + where.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), f, who });
   const cookie = (c, t, age) => c.res.setHeader('set-cookie', `hai=${t}; HttpOnly; SameSite=Strict; Path=/${age ? `; Max-Age=${age}` : ''}${app.https ? '; Secure' : ''}`);
   const enter = (c, u, stay) => { const s = accounts.open(u, stay, c.req.headers['user-agent'], c.ip); cookie(c, s.token, s.age); return { ok: true }; };
-  const keyOut = (k, names) => ({ id: k.id, name: k.name, tail: k.tail, state: keys.state({ ...k, ustate: k.ustate ?? 'on' }), own: k.state, ends: k.ends, made: k.made, used: k.used, providers: json(k.providers), models: json(k.models), conns: !!k.conns, limits: json(k.limits, {}), use: db.used('key', k.id), ...(names ? { user: k.uname, uid: k.user } : {}) });
+  const keyOut = (k, names) => ({ id: k.id, name: k.name, tail: k.tail, state: keys.state({ ...k, ustate: k.ustate ?? 'on' }), own: k.state, ends: k.ends, made: k.made, used: k.used, providers: json(k.providers), models: json(k.models), conns: !!k.conns, laptop: k.laptop, limits: json(k.limits, {}), use: db.used('key', k.id), ...(names ? { user: k.uname, uid: k.user } : {}) });
   const userOut = (u) => ({ id: u.id, name: u.name, role: u.role, state: u.state, made: u.made, seen: u.seen, own: json(u.limits, {}), files: u.role === 'owner' ? null : readWho(json(u.files || '{}', {})), limits: keys.ofUser(u), use: db.used('user', u.id), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', u.id).n });
   const urls = () => { const s = db.settings, l = addresses(), at = s.address || (l[0] ? `http://${l[0].ip}:${app.port}` : `http://localhost:${app.port}`); return { site: at, url: at + '/v1', others: l.map((x) => ({ name: x.name, url: `http://${x.ip}:${app.port}` })) }; };
 
@@ -51,7 +52,11 @@ export function api(app) {
   on('PUT', '/api/files/put', async (c) => { const f = await disk(c), q = c.url.searchParams, r = await f.take(c.req, q.get('at'), q.get('name')); db.log(c.user.name, 'File uploaded', r.path + from(c)); return { ok: true, name: r.name, size: r.size }; });
   on('POST', '/api/files/do', async (c) => { const r = await (await disk(c)).act({ ...c.body, who: c.user.name }); db.log(c.user.name, r.what, r.text + from(c)); return { ok: true, ...r }; });
 
-  app.whoOf = whoOf;
+  app.whoOf = whoOf; const sys = app.system;
+  on('GET', '/api/status', async (c) => { OWNER(c); return { ...(await sys.now()), modes: Object.entries(MODES).map(([id, m]) => ({ id, name: m.name, about: m.about })) }; });
+  on('POST', '/api/status', async (c) => { OWNER(c); return sys.repair(c.body, c.user.name); });
+  on('POST', '/api/status/speed', async (c) => { OWNER(c); return sys.test(c.body.model, c.user); });
+  on('GET', '/api/status/log', (c) => { OWNER(c); return { log: sys.log() }; });
   let all; const slow = () => (ollama.device && !ollama.device.card ? slowWhy({ device: ollama.device, exe: ollama.exe, gpu: pc().gpu, all: (all ??= cards()) }) : ''); app.slow = slow;
   on('GET', '/api/home', async (c) => ({ slow: slow(), use: db.used('user', c.user.id), limits: keys.ofUser(c.user), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', c.user.id).n, running: await ollama.alive(), why: ollama.why, loaded: await ollama.loaded(), ...(c.user.role === 'owner' ? { waits: db.one("SELECT count(*) n FROM users WHERE state='wait'").n, sources: providers.all().map((p) => ({ name: p.name, home: p.kind === 'ollama', on: p.state === 'on' })) } : {}) }));
   on('GET', '/api/keys', (c) => ({ keys: db.all('SELECT * FROM keys WHERE user=? ORDER BY made DESC', c.user.id).map((k) => keyOut(k)), most: c.user.role === 'owner' ? null : db.settings.keysEach }));
@@ -63,6 +68,7 @@ export function api(app) {
     if ('name' in b) { const n = str(b.name, 40); if (!n) throw new No(400, 'Give the key a name.'); db.run('UPDATE keys SET name=? WHERE id=?', n, k.id); }
     if ('limits' in b) { db.run('UPDATE keys SET limits=? WHERE id=?', JSON.stringify(readLimits(b.limits)), k.id); db.log(c.user.name, 'Limits of a key changed', `${k.name} (${k.uname})`); }
     if ('conns' in b && !other) { db.run('UPDATE keys SET conns=? WHERE id=?', b.conns ? 1 : 0, k.id); db.log(c.user.name, b.conns ? 'Key may use connectors' : 'Key may not use connectors', k.name); }
+    if ('laptop' in b && !other) { if (c.user.role !== 'owner') throw new No(403, 'Only keys of the owner may look at the laptop.'); const v = ['see', 'repair'].includes(b.laptop) ? b.laptop : ''; if (v !== k.laptop) { db.run('UPDATE keys SET laptop=? WHERE id=?', v, k.id); db.log(c.user.name, { see: 'Key may see the status of the laptop', repair: 'Key may see and repair the laptop', '': 'Key may not see the laptop' }[v], k.name); } }
     if ('ends' in b) db.run('UPDATE keys SET ends=? WHERE id=?', keys.ends(b.ends), k.id);
     if (('models' in b || 'providers' in b) && !other) { if ('providers' in b) db.run('UPDATE keys SET providers=? WHERE id=?', keys.list(b.providers), k.id); if ('models' in b) db.run('UPDATE keys SET models=? WHERE id=?', keys.list(b.models), k.id); }
     return { ok: true };

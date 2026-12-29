@@ -144,6 +144,12 @@ Choose "OpenAI compatible". URL: `http://ADDRESS:8787/v1`, your key, and a model
 - Each user has own connectors. The owner can share one: three dots, Tools and rights, "For all users". They then work in your account.
 - **Speakle:** Keys, Change, "May use my connectors". Speakle then takes them over by itself.
 
+## 6d. Status: how the laptop is doing
+- **Status** shows memory, processor, graphics card, temperature and the loaded model, and says in plain words what is wrong.
+- **Use of the graphics card:** "By itself" is right for almost everybody. "Force NVIDIA" puts the whole model on the card or fails. "Vulkan" is another way when the NVIDIA way does not work, and for AMD and Intel. No switch replaces a missing driver.
+- **Test the speed** asks a real question. 20 or more written tokens a second feel quick, under 8 very slow.
+- **From another device:** Keys, Change, "This laptop": *may see* or *may see and repair*. Then `GET /v1/status` answers there. See `docs/API.md`.
+
 ## 7. Devices: who is connected
 Page **Devices**, for the owner:
 - Every device that used Home AI: name, address, when, how many AI requests, tokens, website and drive use, and which user or key.

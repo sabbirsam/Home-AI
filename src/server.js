@@ -15,6 +15,7 @@ import { Plugins } from './plugins.js';
 import { Providers } from './providers.js';
 import { fault, Proxy } from './proxy.js';
 import { Secrets } from './secrets.js';
+import { System } from './system.js';
 import { No, addresses, here, loopback, sha, str } from './util.js';
 import { Voice } from './voice.js';
 
@@ -23,7 +24,7 @@ const read = (req, most) => new Promise((ok, no) => { let n = 0, big = false; co
 
 /** o: root (the folder of everything), data, port, host, net (for tests), proxy (behind Caddy). */
 export async function start(o) {
-  const db = new Db(o.data), secrets = new Secrets(o.data), app = { db, secrets, port: o.port, version: '1.0.0', root: path.resolve(import.meta.dirname, '..'), https: !!o.proxy, backups: path.join(o.root, 'backups') };
+  const db = new Db(o.data), secrets = new Secrets(o.data), app = { db, secrets, port: o.port, version: '1.1.0', root: path.resolve(import.meta.dirname, '..'), https: !!o.proxy, backups: path.join(o.root, 'backups') };
   app.accounts = new Accounts(db); app.keys = new Keys(db);
   app.ollama = o.ollama ?? new Ollama({ root: o.root, pid: path.join(o.data, 'ollama.pid'), settings: () => db.settings, port: o.ollamaPort, off: o.noOllama });
   app.net = o.net; app.providers = new Providers(db, app.ollama, secrets, o.net); app.proxy = new Proxy({ db, ollama: app.ollama, providers: app.providers, secrets, net: o.net, quiet: o.quiet });
@@ -35,7 +36,7 @@ export async function start(o) {
   app.endUser = (id) => { for (const s of live.values()) for (const x of s) if (x.user === id) x.res.destroy(); };
   app.endDevice = (id) => { for (const s of live.values()) for (const x of s) if (x.dev === id) x.res.destroy(); };
   const track = (key, user, res, dev) => { const s = live.get(key) ?? new Set(), x = { user, res, dev }; live.set(key, s); s.add(x); return () => { s.delete(x); if (!s.size) live.delete(key); }; };
-  app.track = track; app.webNet = o.webNet; app.plugins = new Plugins({ db, secrets, root: app.root, net: o.webNet }); app.plugins.ready().catch((e) => app.fail(e)); app.voice = o.voice ?? new Voice(app.root); app.chats = new Chats(app, o.data);
+  app.system = new System(app); app.track = track; app.webNet = o.webNet; app.plugins = new Plugins({ db, secrets, root: app.root, net: o.webNet }); app.plugins.ready().catch((e) => app.fail(e)); app.voice = o.voice ?? new Voice(app.root); app.chats = new Chats(app, o.data);
   const routes = api(app), web = path.join(import.meta.dirname, '..', 'web'), files = new Map();
   for (const f of fs.existsSync(web) ? fs.readdirSync(web) : []) if (TYPES[path.extname(f)]) files.set('/' + f, path.join(web, f));
   /** Another site cannot reach us under its own name (DNS rebinding). */
@@ -54,6 +55,10 @@ export async function start(o) {
       if (req.method === 'GET' && p === '/v1/models') {
         const l = await app.providers.list(), mine = l.models.filter((m) => app.providers.may(m, user, k));
         return send(res, 200, { object: 'list', home_ai: { server: db.meta('server'), version: app.version, where: o.where ?? 'home' }, data: mine.map((m) => ({ id: m.id, object: 'model', created: m.created || 0, owned_by: m.provider, name: `${m.id} (${m.from})`, home: m.home, ...(m.window ? { context_length: m.window } : {}), ...(m.tools === null ? {} : { supported_parameters: m.tools ? ['tools'] : [] }), architecture: { input_modalities: m.sees ? ['text', 'image'] : ['text'] }, ...(m.home || m.free ? { pricing: { prompt: '0', completion: '0' } } : {}) })), ...(Object.keys(l.faults).length ? { faults: l.faults } : {}) });
+      }
+      if (p === '/v1/status' || p === '/v1/status/speed') { // the owner looks at this laptop from another one
+        const may = k.role === 'owner' ? k.laptop : ''; if (!may) throw new No(403, 'This key may not see the laptop. Switch that on for this key: Keys, Change, “This laptop”.'); if (req.method === 'GET' && p === '/v1/status') return send(res, 200, { ...(await app.system.now()), log: app.system.log() }); if (req.method !== 'POST') throw new No(405, 'Use GET or POST.');
+        if (may !== 'repair') throw new No(403, 'This key may only look. Allow “see and repair” for it to change something.'); let b; try { b = JSON.parse((await read(req, 5000)).toString() || '{}'); } catch { throw new No(400, 'This is not valid JSON.'); } return send(res, 200, p.endsWith('/speed') ? await app.system.test(b?.model, user) : await app.system.repair(b ?? {}, `key ${k.name}`));
       }
       if (mcp || p === '/v1/connectors') { // his connectors for apps, only with a key that may
         if (!k.conns) throw new No(403, 'This key may not use connectors. Switch that on for this key on the website of Home AI.'); if (p === '/v1/connectors') return send(res, 200, { connectors: app.plugins.forUser(user).map((x) => ({ id: x.id, name: x.name, path: `/mcp/${x.id}` })) });
@@ -102,6 +107,6 @@ export async function start(o) {
   await new Promise((ok, no) => { server.once('error', no); server.listen(o.port, o.host ?? '0.0.0.0', ok); }); app.port = server.address().port;
   const tidy = () => { try { db.tidy(); app.plugins.sweep(); app.files.tidy().catch(app.fail); db.backup(app.backups); } catch (e) { app.fail(e); } }; if (!o.quietly) tidy(); const clock = setInterval(tidy, 6 * 36e5); clock.unref();
   const begun = app.ollama.start?.(); begun?.catch?.(app.fail);
-  app.close = async () => { clearInterval(clock); app.plugins.close(); app.voice.stop(); app.thumbs.stop(); for (const j of app.chats.jobs.values()) j.stop(); await app.ollama.stop?.(); server.closeAllConnections(); await new Promise((r) => server.close(r)); db.close(); };
+  app.close = async () => { clearInterval(clock); app.plugins.close(); app.voice.stop(); app.thumbs.stop(); app.system.close(); for (const j of app.chats.jobs.values()) j.stop(); await app.ollama.stop?.(); server.closeAllConnections(); await new Promise((r) => server.close(r)); db.close(); };
   return app;
 }

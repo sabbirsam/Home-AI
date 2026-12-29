@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS devuse(day TEXT NOT NULL, dev TEXT NOT NULL, what TEX
 CREATE INDEX IF NOT EXISTS days_key ON days(key, day);
 CREATE INDEX IF NOT EXISTS days_user ON days(user, day);`;
 
-export const START = { signup: true, keysEach: 20, limits: { minute: 20, day: 500, tokensDay: 200000, tokensMonth: null, netDay: 20, once: 2 }, window: 16384, keep: '30m', think: false, ollamaExe: '', ollamaModels: '', hosts: [], address: '', newDevices: 'allow', switchOn: true, switchTo: [] };
+export const START = { signup: true, keysEach: 20, limits: { minute: 20, day: 500, tokensDay: 200000, tokensMonth: null, netDay: 20, once: 2 }, window: 16384, keep: '30m', think: false, ollamaExe: '', ollamaModels: '', hosts: [], address: '', newDevices: 'allow', switchOn: true, switchTo: [], graphics: 'auto' };
 
 export class Db {
   constructor(dir) {
@@ -30,6 +30,7 @@ export class Db {
     if (!this.d.prepare('PRAGMA table_info(sessions)').all().some((c) => c.name === 'drives')) this.d.exec('ALTER TABLE sessions ADD COLUMN drives INTEGER NOT NULL DEFAULT 0');
     if (!this.d.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'files')) this.d.exec("ALTER TABLE users ADD COLUMN files TEXT NOT NULL DEFAULT ''");
     if (!this.d.prepare('PRAGMA table_info(keys)').all().some((c) => c.name === 'conns')) this.d.exec('ALTER TABLE keys ADD COLUMN conns INTEGER NOT NULL DEFAULT 0');
+    if (!this.d.prepare('PRAGMA table_info(keys)').all().some((c) => c.name === 'laptop')) this.d.exec("ALTER TABLE keys ADD COLUMN laptop TEXT NOT NULL DEFAULT ''");
     this.cache = new Map();
     if (!this.meta('server')) this.put('server', rand(9));
     const p = this.d.prepare('INSERT OR IGNORE INTO providers(id,name,kind,url,state,free) VALUES(?,?,?,?,?,1)');
