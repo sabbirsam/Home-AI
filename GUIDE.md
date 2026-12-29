@@ -57,6 +57,12 @@ Nothing is downloaded.
 2. **Providers, OpenRouter, Enter key.** It is tested and saved encrypted.
 3. **Models, On the internet:** switch on the models you want. Good free ones: `google/gemma-4-31b-it:free` and `openrouter/free`.
 
+**Switch on all free models** turns on every free one at once.
+
+**When a model on the internet cannot answer** (Models, last card): Home AI goes on with another one by itself. It is on from the start. You choose the order, or leave it: first the other models on the internet, then those at home. The chat says who answered; apps see it in the header `x-home-ai-model`. A question to a model at home never goes to the internet this way.
+- One model is busy: the next one answers.
+- The free questions of the day are used up: they count for all free models of your OpenRouter account together. So another free model does not help, and a model at home or another provider goes on.
+
 Free use is about 50 requests a day for your whole OpenRouter account. **Only free models** is on, so nothing can cost money.
 
 ### Your own model names

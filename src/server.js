@@ -63,8 +63,8 @@ export async function start(o) {
       if (req.method !== 'POST' || !['/v1/chat/completions', '/v1/messages'].includes(p)) throw new No(404, 'Home AI does not know this address.');
       let body; try { body = JSON.parse((await read(req, BIG)).toString()); } catch (e) { throw e instanceof No ? e : new No(400, 'This is not valid JSON.'); }
       if (!body || typeof body !== 'object' || !Array.isArray(body.messages)) throw new No(400, 'The field “messages” is missing.');
-      const m = app.providers.find(body.model, user, k), done = app.keys.allow(k, user, !m.home), off = track(k.id, k.user, res, dev.id);
-      try { await app.proxy.run({ req, res, style, body, m, user, key: k.id, done: (t) => app.devices.note(dev, 'ai', `key ${k.name} (${k.uname})`, t) }); } finally { off(); done(); }
+      const { m, done, from } = await app.proxy.enter(app.keys, k, user, app.providers.find(body.model, user, k), body, style), off = track(k.id, k.user, res, dev.id); if (from) res.setHeader('x-home-ai-model', encodeURIComponent(m.id));
+      try { await app.proxy.run({ req, res, style, body, m, user, key: k.id, k, done: (t) => app.devices.note(dev, 'ai', `key ${k.name} (${k.uname})`, t) }); } finally { off(); done(); }
     } catch (e) { if (!(e instanceof No)) app.fail(e); send(res, e instanceof No ? (e.status === 499 ? 400 : e.status) : 500, fault(style, e), e.wait ? { 'retry-after': String(e.wait) } : {}); }
   }
   async function site(c) { // for the website, signed in

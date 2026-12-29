@@ -33,6 +33,7 @@ export function fakeNet(real) {
     const auth = o.headers?.authorization ?? ''; s.asked.push({ u, auth, body: o.body && JSON.parse(o.body), headers: o.headers });
     if (u.endsWith('/key')) return auth === 'Bearer good-key' ? j({ data: { free_model_daily_requests: { used: 3, limit: 50 }, is_free_tier: true } }) : j({}, 401);
     if (u.endsWith('/models')) return j({ data: [{ id: 'openrouter/free', name: 'Free', context_length: 200000, supported_parameters: ['tools'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } }, { id: 'google/gemma-4-31b-it:free', name: 'Gemma', context_length: 262144, supported_parameters: ['tools'], architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] } }, { id: 'paid/model', name: 'Paid', context_length: 1000 }] });
+    const own = s.by?.[JSON.parse(o.body ?? '{}').model]; if (own) return j({ error: { message: own[1] ?? 'no' } }, own[0], own[2] ?? {});
     if (s.status !== 200) return j({ error: { message: 'no' } }, s.status, { 'retry-after': '7' });
     return j(u.endsWith('/messages') ? { content: [{ type: 'text', text: 'Hi' }], usage: { input_tokens: 5, output_tokens: 2 } } : { choices: [{ message: { content: 'Hi' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } });
   }; return s;
