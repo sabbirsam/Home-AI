@@ -4,7 +4,7 @@ import path from 'node:path';
 import { checkPass } from './auth.js';
 import { rights } from './devices.js';
 import { LIMITS, readLimits } from './keys.js';
-import { ADVICE, folders, freeDisk, pc, pick } from './ollama.js';
+import { ADVICE, folders, found, freeDisk, pc, pick } from './ollama.js';
 import { No, addresses, day, json, sha, str } from './util.js';
 
 const OWNER = (c) => { if (c.user.role !== 'owner') throw new No(403, 'Only the owner can do this.'); };
@@ -127,7 +127,7 @@ export function api(app) {
   own('DELETE', '/api/own/:name', (c) => { db.run('DELETE FROM models WHERE name=?', c.at.name); db.log(c.user.name, 'Model deleted', c.at.name); return { ok: true }; });
 
   const pull = () => { const p = ollama.pull; return p ? { name: p.name, text: p.text, part: p.part, got: p.got, total: p.total, done: p.done, ok: p.ok } : null; };
-  own('GET', '/api/local', async () => { const p = pc(), have = await ollama.models().catch(() => null), gb = p.gpu?.gb ?? 0; return { pc: p, folder: ollama.folder, free: freeDisk(ollama.folder), running: have !== null, why: ollama.why, models: have ?? [], loaded: await ollama.loaded(), pull: pull(), advice: ADVICE.map((a) => ({ ...a, fits: gb ? a.need <= gb : a.gb <= p.ram / 4, have: !!have?.some((m) => m.model === a.name) })) }; });
+  own('GET', '/api/local', async () => { const p = pc(), have = await ollama.models().catch(() => null), gb = p.gpu?.gb ?? 0; return { pc: p, folder: ollama.folder, free: freeDisk(ollama.folder), running: have !== null, why: ollama.why, models: have ?? [], found: found(ollama.folder), loaded: await ollama.loaded(), pull: pull(), advice: ADVICE.map((a) => ({ ...a, fits: gb ? a.need <= gb : a.gb <= p.ram / 4, have: !!have?.some((m) => m.model === a.name) })) }; });
   own('GET', '/api/pull', () => ({ pull: pull() }));
   own('POST', '/api/pull', async (c) => { await ollama.get(c.body.name); db.log(c.user.name, 'Model download started', str(c.body.name)); return { pull: pull() }; });
   own('POST', '/api/pull/stop', () => { ollama.pull?.stop(); return { ok: true }; });

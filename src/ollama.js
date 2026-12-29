@@ -90,6 +90,14 @@ export function pc() {
 }
 /** Good ones for tools and talk, by size. need: graphics memory to run fast, with room for the talk. */
 export const ADVICE = [['qwen3.5:2b', 2.7, 4], ['qwen3:4b-instruct', 2.5, 5], ['qwen3.5:4b', 3.3, 6], ['qwen3:8b', 5.2, 8], ['qwen3.5:9b', 6.6, 8], ['gemma4:12b', 8, 12], ['gpt-oss:20b', 14, 16], ['qwen3-coder:30b', 19, 24]].map(([name, gb, need]) => ({ name, gb, need }));
+/** Folders on this PC that hold Ollama models already: the usual places, and folders on each drive whose name speaks of it. Only names are read. */
+export function found(but = '', roots = process.platform === 'win32' ? [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => l + ':\\') : ['/']) {
+  const kids = (p) => { try { return fs.readdirSync(p, { withFileTypes: true }).filter((f) => f.isDirectory()).map((f) => path.join(p, f.name)); } catch { return []; } }, names = (p) => { const m = path.join(p, 'manifests'), out = []; for (const host of kids(m)) for (const lib of kids(host)) for (const x of kids(lib)) { let l = []; try { l = fs.readdirSync(x); } catch { /* closed */ } for (const t of l) out.push(`${path.basename(lib) === 'library' ? '' : path.basename(lib) + '/'}${path.basename(x)}:${t}`); } return out; };
+  const like = roots.flatMap(kids).filter((p) => /ollama|models?\b|home-?ai|llm/i.test(path.basename(p))), all = [process.env.OLLAMA_MODELS, path.join(os.homedir(), '.ollama', 'models'), ...like, ...like.flatMap((p) => [path.join(p, 'models'), path.join(p, 'ollama'), path.join(p, 'models', 'ollama')])];
+  const seen = new Set([path.resolve(but || '.').toLowerCase()]), out = [];
+  for (const p of all) { if (!p || !path.isAbsolute(p) || seen.has(path.resolve(p).toLowerCase())) continue; seen.add(path.resolve(p).toLowerCase()); if (fs.existsSync(path.join(p, 'blobs')) && fs.existsSync(path.join(p, 'manifests'))) { const models = names(p); if (models.length) out.push({ path: path.resolve(p), models }); } }
+  return out.sort((a, b) => b.models.length - a.models.length).slice(0, 8);
+}
 /** The folder window of Windows itself. It opens on this laptop, so only for somebody who sits here. null: he closed it. */
 let picking = null;
 export function pick(root, start, what) {
