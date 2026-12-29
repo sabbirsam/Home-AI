@@ -11,7 +11,7 @@ import { Ollama } from './ollama.js';
 import { Providers } from './providers.js';
 import { fault, Proxy } from './proxy.js';
 import { Secrets } from './secrets.js';
-import { No, addresses, loopback, str } from './util.js';
+import { No, addresses, here, loopback, str } from './util.js';
 
 const BIG = 25 * 1024 * 1024, TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const read = (req, most) => new Promise((ok, no) => { let n = 0, big = false; const l = []; req.on('data', (c) => { n += c.length; if (n > most) { if (!big) { big = true; l.length = 0; no(new No(413, 'This is too big.')); } } else l.push(c); }); req.on('end', () => ok(Buffer.concat(l))); req.on('error', no); req.on('aborted', () => no(new No(499, 'The app went away.'))); });
@@ -69,7 +69,7 @@ export async function start(o) {
   const server = http.createServer((req, res) => {
     let url; try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400); return res.end(); }
     let ip = req.socket.remoteAddress ?? ''; const sent = req.headers['x-forwarded-for']; if (o.proxy && loopback(ip) && sent) ip = String(sent).split(',').pop().trim();
-    const c = { req, res, url, ip, local: loopback(req.socket.remoteAddress) && !sent };
+    const c = { req, res, url, ip, local: here(req.socket.remoteAddress) && !sent };
     res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'no-referrer');
     if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
     if (!known(req.headers.host)) { res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Home AI does not answer under this name. Use its number, or add the name in the settings.'); }

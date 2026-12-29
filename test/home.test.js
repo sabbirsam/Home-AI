@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'; import crypto from 'node:crypto'; import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path'; import { test } from 'node:test';
-import { Brake } from '../src/auth.js'; import { sha } from '../src/util.js'; import { make, wait } from './help.js';
+import { Brake } from '../src/auth.js'; import { here, sha } from '../src/util.js'; import { make, wait } from './help.js';
 
 test('accounts: name and password, the owner approves, wrong tries are slowed, rights are kept apart', async () => {
   const m = await make(), rina = m.person();
@@ -19,6 +19,7 @@ test('accounts: name and password, the owner approves, wrong tries are slowed, r
   let t = 0; const b = new Brake(() => t); for (let i = 0; i < 10; i++) b.wrong('a'); assert.throws(() => b.check('a'), /15 minutes/); t = 9e5; b.check('a');
   await m.close();
 });
+test('the laptop itself is known, also by its Wi-Fi address; other devices are not', () => { const own = [{ ip: '192.168.0.199' }]; assert.deepEqual(['127.0.0.1', '::1', '::ffff:192.168.0.199', '192.168.0.199', '192.168.0.19', '192.168.0.23', ''].map((x) => here(x, own)), [true, true, true, true, false, false, false]); });
 test('invitation and new password by a link that works once; other devices are signed out', async () => {
   const m = await make(), a = m.person(), b = m.person(); await m.owner('PATCH', '/api/settings', { signup: false });
   assert.equal((await a('POST', '/api/signup', { name: 'Ana', pass: 'ana-pass-11' })).s, 403);

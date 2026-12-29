@@ -12,6 +12,8 @@ export const num = (v, min, max) => { const n = Number(v); return v === null || 
 export const str = (v, max = 200) => (typeof v === 'string' ? v.normalize('NFC').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) : '');
 export const json = (t, or = null) => { try { return JSON.parse(t); } catch { return or; } };
 export const loopback = (ip) => /^(?:::1|127\.\d+\.\d+\.\d+|::ffff:127\.\d+\.\d+\.\d+)$/.test(ip ?? '');
+/** The browser runs on this laptop itself, also when it was opened with the Wi-Fi address. */
+export const here = (ip, own = addresses()) => loopback(ip) || own.some((a) => a.ip === String(ip ?? '').replace(/^::ffff:/, ''));
 const VIRTUAL = /vEthernet|WSL|VirtualBox|VMware|Hyper-V|Loopback|Bluetooth/i;
 /** The addresses of this laptop. The Wi-Fi first. */
 export function addresses() {
