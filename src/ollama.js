@@ -102,13 +102,18 @@ export async function byHand(raw, folder, net = fetch) {
 export function readDevice(l) { const f = (k) => new RegExp(`(?:^|\\s)${k}=(?:"([^"]*)"|(\\S+))`).exec(l), v = (k) => { const m = f(k); return m ? m[1] ?? m[2] : ''; }, lib = v('library'); return { card: !!lib && !/^cpu$/i.test(lib), lib, name: v('description') || v('name'), driver: v('driver'), total: v('total'), own: v('type') === 'discrete' }; }
 /** The strongest of them: a card of its own before the chip inside the processor, then the most memory. */
 export const best = (l) => l.filter((x) => x.lib).sort((a, b) => Number(b.card) - Number(a.card) || Number(b.own) - Number(a.own) || (parseFloat(b.total) || 0) - (parseFloat(a.total) || 0))[0] ?? null;
-/** All graphics cards Windows knows, with their drivers. */
-export function cards() { if (process.platform !== 'win32') return []; try { return [JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; @(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,Status) | ConvertTo-Json -Compress"], { windowsHide: true, encoding: 'utf8', timeout: 15_000 }))].flat().map((x) => ({ name: x.Name, driver: x.DriverVersion, ok: x.Status === 'OK' })); } catch { return []; } }
+/** All graphics cards Windows knows, with their drivers. null: Windows did not answer, which is not the same as none. Asked once, and again only after a failure. */
+let seenCards = null, asking = null;
+export const cardsNow = () => { if (!seenCards) cards(); return seenCards; };
+export function cards() {
+  if (seenCards || process.platform !== 'win32') return Promise.resolve(seenCards); return (asking ??= new Promise((ok) => { execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; @(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,Status) | ConvertTo-Json -Compress"], { windowsHide: true, encoding: 'utf8', timeout: 60_000 }, (e, out) => { try { seenCards = [JSON.parse(out)].flat().map((x) => ({ name: x.Name ?? '', driver: x.DriverVersion ?? '', ok: x.Status === 'OK' })); } catch { /* asked again the next time */ } asking = null; ok(seenCards); }); }));
+}
 /** Why a model runs on the processor, in plain words. '' when all is well. */
 export function slowWhy({ device, exe, gpu, all }) {
-  if (!device || device.card) return ''; const nv = all.filter((x) => /nvidia|geforce|rtx|gtx/i.test(x.name)), lib = exe && path.join(path.dirname(exe), 'lib', 'ollama'), has = lib && fs.existsSync(lib) && fs.readdirSync(lib).some((n) => /^(cuda|rocm|vulkan)/.test(n)), begin = 'Ollama does not use a graphics card, so every answer is very slow.';
+  if (!device || device.card) return ''; const nv = (all ?? []).filter((x) => /nvidia|geforce|rtx|gtx/i.test(x.name)), lib = exe && path.join(path.dirname(exe), 'lib', 'ollama'), has = lib && fs.existsSync(lib) && fs.readdirSync(lib).some((n) => /^(cuda|rocm|vulkan)/.test(n)), begin = 'Ollama does not use a graphics card, so every answer is very slow.';
   if (!has) return `${begin} The folder “lib” of Ollama is missing or not whole beside ${exe}. Copy the whole Ollama folder again, or install Ollama from ollama.com/download.`;
   if (nv.length && !gpu) return `${begin} Windows shows ${nv[0].name}, but its NVIDIA driver does not answer. Install the newest driver from nvidia.com/drivers and restart the laptop.`; if (nv.length) return `${begin} ${nv[0].name} is there with driver ${nv[0].driver}. Install the newest driver from nvidia.com/drivers, restart the laptop, and plug in the charger.`;
+  if (!all) return `${begin} Windows has not said yet which cards there are.`;
   return `${begin} Windows shows ${all.map((x) => x.name).join(', ') || 'no graphics card'}. ${all.length ? 'If this laptop has an NVIDIA card, its driver is missing: get it from nvidia.com/drivers.' : ''}`;
 }
 /** What this laptop can carry. */

@@ -6,7 +6,7 @@ import { rights } from './devices.js';
 import { hasAny, readWho } from './files.js';
 import { LIMITS, readLimits } from './keys.js';
 import { fits, Library, MAKERS } from './library.js';
-import { ADVICE, byHand, cards, slowWhy, folders, found, freeDisk, pc, pick } from './ollama.js';
+import { ADVICE, byHand, cardsNow, slowWhy, folders, found, freeDisk, pc, pick } from './ollama.js';
 import { MODES } from './system.js';
 import { No, addresses, day, json, sha, str } from './util.js';
 
@@ -57,7 +57,7 @@ export function api(app) {
   on('POST', '/api/status', async (c) => { OWNER(c); return sys.repair(c.body, c.user.name); });
   on('POST', '/api/status/speed', async (c) => { OWNER(c); return sys.test(c.body.model, c.user); });
   on('GET', '/api/status/log', (c) => { OWNER(c); return { log: sys.log() }; });
-  let all; const slow = () => (ollama.device && !ollama.device.card ? slowWhy({ device: ollama.device, exe: ollama.exe, gpu: pc().gpu, all: (all ??= cards()) }) : ''); app.slow = slow;
+  const slow = () => (ollama.device && !ollama.device.card ? slowWhy({ device: ollama.device, exe: ollama.exe, gpu: pc().gpu, all: cardsNow() }) : ''); app.slow = slow;
   on('GET', '/api/home', async (c) => ({ slow: slow(), use: db.used('user', c.user.id), limits: keys.ofUser(c.user), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', c.user.id).n, running: await ollama.alive(), why: ollama.why, loaded: await ollama.loaded(), ...(c.user.role === 'owner' ? { waits: db.one("SELECT count(*) n FROM users WHERE state='wait'").n, sources: providers.all().map((p) => ({ name: p.name, home: p.kind === 'ollama', on: p.state === 'on' })) } : {}) }));
   on('GET', '/api/keys', (c) => ({ keys: db.all('SELECT * FROM keys WHERE user=? ORDER BY made DESC', c.user.id).map((k) => keyOut(k)), most: c.user.role === 'owner' ? null : db.settings.keysEach }));
   on('POST', '/api/keys', (c) => ({ ...keys.make(c.user, c.body), ...urls() }));

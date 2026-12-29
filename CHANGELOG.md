@@ -2,6 +2,11 @@
 
 Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.1.1, 29 December 2026
+
+### Repaired
+- When Windows was slow to answer, it was said that there is no graphics card. Now it is asked again, and Home AI does not stand still meanwhile.
+
 ## 1.1.0, 29 December 2026
 
 ### New
