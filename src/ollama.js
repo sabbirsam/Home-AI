@@ -83,6 +83,14 @@ export class Ollama {
     })().catch((e) => { p.text = p.ok ? p.text : e.name === 'AbortError' ? 'Stopped. Start it again and it goes on.' : /file does not exist|not found/i.test(e.message) ? 'There is no model with this name.' : e.message; }).finally(() => { p.done = true; });
   }
 }
+/** For downloading the big files with a browser: the address of each, and the exact name it needs in the folder. The small ones Ollama gets by itself. */
+export async function byHand(raw, folder, net = fetch) {
+  const name = String(raw ?? '').trim(); if (!NAME.test(name) || /^hf\.co\//.test(name)) throw new No(400, 'Write the name as on ollama.com, for example qwen3.5:9b.');
+  const [full, tag = 'latest'] = name.split(':'), repo = full.includes('/') ? full : `library/${full}`, base = `https://registry.ollama.ai/v2/${repo}`, r = await net(`${base}/manifests/${tag}`, { headers: { accept: 'application/vnd.docker.distribution.manifest.v2+json' }, signal: AbortSignal.timeout(15_000) }).catch(() => { throw new No(502, 'ollama.com cannot be reached. Is the internet there?'); });
+  if (!r.ok) throw new No(404, 'There is no model with this name.');
+  const l = ((await r.json()).layers ?? []).filter((x) => /^sha256:[0-9a-f]{64}$/.test(x.digest)), dir = path.join(folder, 'blobs'), size = (f) => { try { return fs.statSync(f).size; } catch { return -1; } };
+  return { name, folder: dir, total: l.reduce((n, x) => n + x.size, 0), files: l.filter((x) => x.size > 5e7).map((x) => { const file = x.digest.replace(':', '-'), has = size(path.join(dir, file)); return { url: `${base}/blobs/${x.digest}`, file, size: x.size, state: has === x.size ? 'there' : has >= 0 ? 'wrong' : 'missing' }; }) };
+}
 /** What this laptop can carry. */
 export function pc() {
   let gpu = null; try { const [name, mb] = execFileSync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], { windowsHide: true, encoding: 'utf8', timeout: 5000 }).trim().split('\n')[0].split(',').map((x) => x.trim()); gpu = { name, gb: Math.round(Number(mb) / 1024) }; } catch { /* no NVIDIA card */ }
