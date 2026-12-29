@@ -10,7 +10,7 @@ Newest first. Versions follow [Semantic Versioning](https://semver.org).
 - **Status from another device:** `GET /v1/status` with a key of the owner that may see the laptop, and `POST` to repair settings.
 - **Another model goes on** when one on the internet is busy or its limit is used up, in an order you choose. All free models of OpenRouter can be switched on at once.
 - `install.ps1` gets Node.js and the voice parts and checks them.
-- README, this changelog, a description of the API, and the licence.
+- README, this changelog, a description of the API, and the licence. The README also tells how to look after the laptop from another device, and how to move it.
 
 ### Better
 - The chat says that a model is being loaded, and for how long.

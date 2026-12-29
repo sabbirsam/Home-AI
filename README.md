@@ -97,6 +97,22 @@ claude --model local/qwen3:4b-instruct
 
 Everything about the API, also the status of the laptop from afar: [docs/API.md](docs/API.md).
 
+## Look after it from another device
+
+You do not have to sit at the laptop that runs Home AI.
+
+**In the browser:** open its address, for example `http://192.168.0.50:8787`, sign in as the owner, and open **Status**. You see memory, processor, graphics card, temperature and the loaded model, and what is wrong. You can test the speed and change how the graphics card is used.
+
+**With a key, for scripts and other AIs:**
+1. **Keys, Change, This laptop**: *May see how it is doing*, or *May see it and repair settings*. Only keys of the owner can get this.
+2. Ask for the status:
+   ```bash
+   curl -H "Authorization: Bearer hai_…" http://192.168.0.50:8787/v1/status
+   ```
+3. Look at `faults`: it says in plain words what is wrong. Empty means all is well.
+
+With *repair* a key can also test the speed, choose the graphics mode, change the memory window and start Ollama again. It can never reach files, users or chats this way. All fields: [docs/API.md](docs/API.md).
+
 ## How safe is it?
 
 - Made for your **home network**. It speaks plain http there. Do not open port 8787 to the internet; for access from outside use a VPN such as Tailscale, or https in front of it.
@@ -124,6 +140,13 @@ Everything in detail: [GUIDE.md](GUIDE.md).
 ## Update
 
 Quit Home AI, unpack the new version over the old folder, start it again. `data`, `voice` and `runtime\node.exe` are not part of the download, so accounts, chats and keys stay.
+
+## Move or copy it to another laptop
+
+Quit Home AI first, then copy the folder.
+- **With `data`**: accounts, chats, keys and settings come along. Keys of services (OpenRouter, connectors) are locked to the old laptop, so enter them again. Choose the model folder again under **Settings, Ollama**.
+- **Without `data`**: it begins fresh, and the first account made there is the owner.
+- **Over an existing Home AI**: leave out `data` and `backups`, or the accounts and keys there are replaced by yours.
 
 ## When something is wrong
 
