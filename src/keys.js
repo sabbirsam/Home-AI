@@ -14,7 +14,7 @@ export class Keys {
     if (user.role !== 'owner' && n >= most) throw new No(409, `You have ${n} keys. That is the most the owner allows. Delete one first.`);
     const id = crypto.randomBytes(6).toString('hex'), key = `hai_${id}_${rand(32)}`;
     this.db.run('INSERT INTO keys(id,user,name,hash,tail,state,ends,made,providers,models,limits) VALUES(?,?,?,?,?,?,?,?,?,?,?)', id, user.id, name, sha(key), key.slice(-4), 'on', this.ends(o.ends), Date.now(), this.list(o.providers), this.list(o.models), JSON.stringify(readLimits(o.limits)));
-    this.db.log(user.name, 'Key made', name);
+    if (o.conns === true) this.db.run('UPDATE keys SET conns=1 WHERE id=?', id); this.db.log(user.name, 'Key made', name);
     return { id, key };
   }
   ends(v) { if (!v) return null; const t = Date.parse(v); if (!(t > 0)) throw new No(400, 'The end date is not valid.'); return /T/.test(v) ? t : t + 864e5 - 1; }
@@ -50,6 +50,6 @@ export class Keys {
   about(k) {
     const l = this.limits(k), a = this.db.used('key', k.id), u = this.db.used('user', k.user), own = json(k.limits, {}), all = this.ofUser(k), left = {};
     for (const x of ['day', 'tokensDay', 'tokensMonth', 'netDay']) { const v = [typeof own[x] === 'number' ? own[x] - a[x] : null, typeof all[x] === 'number' ? all[x] - u[x] : null].filter((y) => y !== null); left[x] = v.length ? Math.max(0, Math.min(...v)) : null; }
-    return { name: k.name, state: this.state(k), ends: k.ends, limits: { requests_minute: l.minute, requests_day: l.day, tokens_day: l.tokensDay, tokens_month: l.tokensMonth, internet_day: l.netDay }, left: { requests_day: left.day, tokens_day: left.tokensDay, tokens_month: left.tokensMonth, internet_day: left.netDay } };
+    return { name: k.name, state: this.state(k), connectors: !!k.conns, ends: k.ends, limits: { requests_minute: l.minute, requests_day: l.day, tokens_day: l.tokensDay, tokens_month: l.tokensMonth, internet_day: l.netDay }, left: { requests_day: left.day, tokens_day: left.tokensDay, tokens_month: left.tokensMonth, internet_day: left.netDay } };
   }
 }

@@ -5,3 +5,10 @@ ollama/
 models/
 runtime/node.exe
 *.hai
+
+voice/hear/
+voice/hear-bn/
+voice/speak/
+voice/speak-bn/
+voice/detect/
+voice/engine/

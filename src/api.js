@@ -15,7 +15,7 @@ export function api(app) {
   const on = (how, where, f, who = 'user') => routes.push({ how, where, re: new RegExp('^' + where.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), f, who });
   const cookie = (c, t, age) => c.res.setHeader('set-cookie', `hai=${t}; HttpOnly; SameSite=Strict; Path=/${age ? `; Max-Age=${age}` : ''}${app.https ? '; Secure' : ''}`);
   const enter = (c, u, stay) => { const s = accounts.open(u, stay, c.req.headers['user-agent'], c.ip); cookie(c, s.token, s.age); return { ok: true }; };
-  const keyOut = (k, names) => ({ id: k.id, name: k.name, tail: k.tail, state: keys.state({ ...k, ustate: k.ustate ?? 'on' }), own: k.state, ends: k.ends, made: k.made, used: k.used, providers: json(k.providers), models: json(k.models), limits: json(k.limits, {}), use: db.used('key', k.id), ...(names ? { user: k.uname, uid: k.user } : {}) });
+  const keyOut = (k, names) => ({ id: k.id, name: k.name, tail: k.tail, state: keys.state({ ...k, ustate: k.ustate ?? 'on' }), own: k.state, ends: k.ends, made: k.made, used: k.used, providers: json(k.providers), models: json(k.models), conns: !!k.conns, limits: json(k.limits, {}), use: db.used('key', k.id), ...(names ? { user: k.uname, uid: k.user } : {}) });
   const userOut = (u) => ({ id: u.id, name: u.name, role: u.role, state: u.state, made: u.made, seen: u.seen, own: json(u.limits, {}), limits: keys.ofUser(u), use: db.used('user', u.id), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', u.id).n });
   const urls = () => { const s = db.settings, l = addresses(), at = s.address || (l[0] ? `http://${l[0].ip}:${app.port}` : `http://localhost:${app.port}`); return { site: at, url: at + '/v1', others: l.map((x) => ({ name: x.name, url: `http://${x.ip}:${app.port}` })) }; };
 
@@ -52,6 +52,7 @@ export function api(app) {
     if ('state' in b) { const s = b.state === 'on' ? 'on' : b.state === 'blocked' && c.user.role === 'owner' ? 'blocked' : 'paused'; if (k.state === 'blocked' && c.user.role !== 'owner') throw new No(403, 'The owner blocked this key.'); db.run('UPDATE keys SET state=? WHERE id=?', s, k.id); if (s !== 'on') app.end(k.id); db.log(c.user.name, `Key ${{ on: 'switched on', paused: 'paused', blocked: 'blocked' }[s]}`, `${k.name} (${k.uname})`); }
     if ('name' in b) { const n = str(b.name, 40); if (!n) throw new No(400, 'Give the key a name.'); db.run('UPDATE keys SET name=? WHERE id=?', n, k.id); }
     if ('limits' in b) { db.run('UPDATE keys SET limits=? WHERE id=?', JSON.stringify(readLimits(b.limits)), k.id); db.log(c.user.name, 'Limits of a key changed', `${k.name} (${k.uname})`); }
+    if ('conns' in b && !other) { db.run('UPDATE keys SET conns=? WHERE id=?', b.conns ? 1 : 0, k.id); db.log(c.user.name, b.conns ? 'Key may use connectors' : 'Key may not use connectors', k.name); }
     if ('ends' in b) db.run('UPDATE keys SET ends=? WHERE id=?', keys.ends(b.ends), k.id);
     if (('models' in b || 'providers' in b) && !other) { if ('providers' in b) db.run('UPDATE keys SET providers=? WHERE id=?', keys.list(b.providers), k.id); if ('models' in b) db.run('UPDATE keys SET models=? WHERE id=?', keys.list(b.models), k.id); }
     return { ok: true };
@@ -157,5 +158,6 @@ export function api(app) {
     return { ok: true, why: ollama.why };
   });
   own('POST', '/api/ollama/again', async () => { await ollama.again(); return { ok: !ollama.why, why: ollama.why }; });
+  app.chats.routes({ on, disk, app }); app.plugins.routes({ on, again });
   return routes;
 }

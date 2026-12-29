@@ -5,15 +5,18 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { Accounts, Brake } from './auth.js';
 import { api } from './api.js';
+import { Chats } from './chats.js';
 import { Db } from './db.js';
 import { Devices } from './devices.js';
 import { Files } from './files.js';
 import { Keys } from './keys.js';
 import { Ollama } from './ollama.js';
+import { Plugins } from './plugins.js';
 import { Providers } from './providers.js';
 import { fault, Proxy } from './proxy.js';
 import { Secrets } from './secrets.js';
-import { No, addresses, here, loopback, str } from './util.js';
+import { No, addresses, here, loopback, sha, str } from './util.js';
+import { Voice } from './voice.js';
 
 const BIG = 25 * 1024 * 1024, TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const read = (req, most) => new Promise((ok, no) => { let n = 0, big = false; const l = []; req.on('data', (c) => { n += c.length; if (n > most) { if (!big) { big = true; l.length = 0; no(new No(413, 'This is too big.')); } } else l.push(c); }); req.on('end', () => ok(Buffer.concat(l))); req.on('error', no); req.on('aborted', () => no(new No(499, 'The app went away.'))); });
@@ -32,6 +35,7 @@ export async function start(o) {
   app.endUser = (id) => { for (const s of live.values()) for (const x of s) if (x.user === id) x.res.destroy(); };
   app.endDevice = (id) => { for (const s of live.values()) for (const x of s) if (x.dev === id) x.res.destroy(); };
   const track = (key, user, res, dev) => { const s = live.get(key) ?? new Set(), x = { user, res, dev }; live.set(key, s); s.add(x); return () => { s.delete(x); if (!s.size) live.delete(key); }; };
+  app.track = track; app.webNet = o.webNet; app.plugins = new Plugins({ db, secrets, root: app.root, net: o.webNet }); app.plugins.ready().catch((e) => app.fail(e)); app.voice = o.voice ?? new Voice(app.root); app.chats = new Chats(app, o.data);
   const routes = api(app), web = path.join(import.meta.dirname, '..', 'web'), files = new Map();
   for (const f of fs.existsSync(web) ? fs.readdirSync(web) : []) if (TYPES[path.extname(f)]) files.set('/' + f, path.join(web, f));
   /** Another site cannot reach us under its own name (DNS rebinding). */
@@ -39,7 +43,7 @@ export async function start(o) {
   const send = (res, status, j, more = {}) => { if (res.headersSent || res.destroyed) return; res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...more }); res.end(JSON.stringify(j)); };
 
   async function apps(c) { // for apps, with a key
-    const { req, res, url, ip } = c, p = url.pathname, style = p.startsWith('/v1/messages') ? 'anthropic' : 'openai';
+    const { req, res, url, ip } = c, p = url.pathname, mcp = /^\/mcp(?:\/([\w-]{1,60}))?$/.exec(p), style = p.startsWith('/v1/messages') ? 'anthropic' : 'openai';
     try {
       const dev = await app.devices.allow(c, 'ai'); brake.check(`key ${ip}`);
       const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1], given = bearer ?? req.headers['x-api-key']; let k;
@@ -51,6 +55,11 @@ export async function start(o) {
         const l = await app.providers.list(), mine = l.models.filter((m) => app.providers.may(m, user, k));
         return send(res, 200, { object: 'list', home_ai: { server: db.meta('server'), version: app.version, where: o.where ?? 'home' }, data: mine.map((m) => ({ id: m.id, object: 'model', created: m.created || 0, owned_by: m.provider, name: `${m.id} (${m.from})`, home: m.home, ...(m.window ? { context_length: m.window } : {}), ...(m.tools === null ? {} : { supported_parameters: m.tools ? ['tools'] : [] }), architecture: { input_modalities: m.sees ? ['text', 'image'] : ['text'] }, ...(m.home || m.free ? { pricing: { prompt: '0', completion: '0' } } : {}) })), ...(Object.keys(l.faults).length ? { faults: l.faults } : {}) });
       }
+      if (mcp || p === '/v1/connectors') { // his connectors for apps, only with a key that may
+        if (!k.conns) throw new No(403, 'This key may not use connectors. Switch that on for this key on the website of Home AI.'); if (p === '/v1/connectors') return send(res, 200, { connectors: app.plugins.forUser(user).map((x) => ({ id: x.id, name: x.name, path: `/mcp/${x.id}` })) });
+        if (req.method === 'DELETE') return send(res, 200, {}); if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); return void res.end(); } let m; try { m = JSON.parse((await read(req, 4_000_000)).toString()); } catch { throw new No(400, 'This is not valid JSON.'); } if (!m || typeof m !== 'object' || Array.isArray(m)) throw new No(400, 'Send one message at a time.');
+        const end = new AbortController(); res.on('close', () => end.abort()); const off = track(k.id, k.user, res, dev.id); try { if (m.method === 'tools/call') app.devices.note(dev, 'ai', `key ${k.name} (${k.uname})`); const out = await app.plugins.serve(user, mcp[1], m, end.signal); if (out) send(res, 200, out); else { res.writeHead(202); res.end(); } } finally { off(); } return;
+      }
       if (req.method !== 'POST' || !['/v1/chat/completions', '/v1/messages'].includes(p)) throw new No(404, 'Home AI does not know this address.');
       let body; try { body = JSON.parse((await read(req, BIG)).toString()); } catch (e) { throw e instanceof No ? e : new No(400, 'This is not valid JSON.'); }
       if (!body || typeof body !== 'object' || !Array.isArray(body.messages)) throw new No(400, 'The field “messages” is missing.');
@@ -59,15 +68,14 @@ export async function start(o) {
     } catch (e) { if (!(e instanceof No)) app.fail(e); send(res, e instanceof No ? (e.status === 499 ? 400 : e.status) : 500, fault(style, e), e.wait ? { 'retry-after': String(e.wait) } : {}); }
   }
   async function site(c) { // for the website, signed in
-    const { req, res, url } = c; c.token = /(?:^|;\s*)hai=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? ''; c.user = app.accounts.who(c.token);
-    const raw = url.pathname === '/api/files/put';
+    const { req, res, url } = c; c.token = /(?:^|;\s*)hai=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? ''; c.user = app.accounts.who(c.token); c.session = sha(c.token); c.raw = (most) => read(req, most);
+    const raw = req.method === 'PUT';
     try {
-      const dev = await app.devices.allow(c, 'site'), r = routes.find((x) => x.how === req.method && x.re.test(url.pathname)), chat = req.method === 'POST' && url.pathname === '/api/chat';
-      if (c.user && r && r.where !== '/api/pull') app.devices.note(dev, 'site', c.user.name);
-      if (req.method !== 'GET') { const from = req.headers.origin; if (req.headers['x-home-ai'] !== '1' || (from && new URL(from).host !== req.headers.host)) throw new No(403, 'This did not come from the website of Home AI.'); c.body = raw ? {} : JSON.parse((await read(req, chat ? BIG : 200_000)).toString() || '{}') ?? {}; if (typeof c.body !== 'object') throw new No(400, 'This is not valid.'); }
-      if (!r && !chat) throw new No(404, 'This page does not exist.');
-      if (chat || r.who !== 'all') { if (!c.user) throw new No(401, 'Please sign in.'); }
-      if (chat) { await app.devices.allow(c, 'ai'); if (!Array.isArray(c.body.messages)) throw new No(400, 'Write something first.'); const m = app.providers.find(c.body.model, c.user, null), done = app.keys.allow(null, c.user, !m.home), off = track('chat', c.user.id, res, dev.id); try { return await app.proxy.run({ req, res, style: 'openai', body: { messages: c.body.messages, stream: true, stream_options: { include_usage: true } }, m, user: c.user, key: 'chat', done: (t) => app.devices.note(dev, 'ai', c.user.name, t) }); } finally { off(); done(); } }
+      const dev = await app.devices.allow(c, 'site'), r = routes.find((x) => x.how === req.method && x.re.test(url.pathname));
+      if (c.user && r && r.where !== '/api/pull' && !r.where.endsWith('/live')) app.devices.note(dev, 'site', c.user.name);
+      if (req.method !== 'GET') { const from = req.headers.origin; if (req.headers['x-home-ai'] !== '1' || (from && new URL(from).host !== req.headers.host)) throw new No(403, 'This did not come from the website of Home AI.'); c.body = raw ? {} : JSON.parse((await read(req, /^\/api\/(chats|skills)/.test(url.pathname) ? BIG : 200_000)).toString() || '{}') ?? {}; if (typeof c.body !== 'object') throw new No(400, 'This is not valid.'); }
+      if (!r) throw new No(404, 'This page does not exist.');
+      if (r.who !== 'all') { if (!c.user) throw new No(401, 'Please sign in.'); }
       c.at = Object.fromEntries(Object.entries(r.re.exec(url.pathname).groups ?? {}).map(([k, v]) => [k, decodeURIComponent(v)]));
       const out = await r.f(c); if (!res.headersSent) send(res, 200, out);
     } catch (e) { const no = e instanceof No ? e : e instanceof SyntaxError || e instanceof URIError ? new No(400, 'This is not valid.') : null; if (!no) app.fail(e); if (raw && !req.readableEnded) { res.setHeader('connection', 'close'); req.resume(); } send(res, no?.status === 499 ? 400 : no?.status ?? 500, { error: no?.message ?? 'Something went wrong in Home AI.', ...(no?.code === 'device' ? { device: true } : {}) }); }
@@ -84,7 +92,7 @@ export async function start(o) {
     if (url.pathname === '/hello' && req.method === 'POST') { // proves that this is the server the key belongs to, before the key is sent
       return void (async () => { try { brake.check(`hello ${ip}`); const b = JSON.parse((await read(req, 2000)).toString()), nonce = str(b.nonce, 100), k = nonce.length >= 16 && db.one('SELECT hash FROM keys WHERE id=?', str(b.device, 20)); if (!k) { brake.wrong(`hello ${ip}`); throw new No(404, 'This key is not known here.'); } send(res, 200, { server: db.meta('server'), proof: crypto.createHmac('sha256', k.hash).update(nonce).digest('hex') }); } catch (e) { send(res, e.status ?? 400, { error: e instanceof No ? e.message : 'This is not valid.' }); } })();
     }
-    if (url.pathname.startsWith('/v1/')) return void apps(c);
+    if (url.pathname.startsWith('/v1/') || /^\/mcp(\/|$)/.test(url.pathname)) return void apps(c);
     if (url.pathname.startsWith('/api/')) return void site(c);
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
     const f = files.get(url.pathname === '/' ? '/index.html' : url.pathname); if (!f) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('Not found'); }
@@ -92,8 +100,8 @@ export async function start(o) {
   });
   server.requestTimeout = 0; server.headersTimeout = 20_000; server.keepAliveTimeout = 10_000;
   await new Promise((ok, no) => { server.once('error', no); server.listen(o.port, o.host ?? '0.0.0.0', ok); }); app.port = server.address().port;
-  const tidy = () => { try { db.tidy(); db.backup(app.backups); } catch (e) { app.fail(e); } }; if (!o.quietly) tidy(); const clock = setInterval(tidy, 6 * 36e5); clock.unref();
+  const tidy = () => { try { db.tidy(); app.plugins.sweep(); db.backup(app.backups); } catch (e) { app.fail(e); } }; if (!o.quietly) tidy(); const clock = setInterval(tidy, 6 * 36e5); clock.unref();
   const begun = app.ollama.start?.(); begun?.catch?.(app.fail);
-  app.close = async () => { clearInterval(clock); await app.ollama.stop?.(); server.closeAllConnections(); await new Promise((r) => server.close(r)); db.close(); };
+  app.close = async () => { clearInterval(clock); app.plugins.close(); app.voice.stop(); for (const j of app.chats.jobs.values()) j.stop(); await app.ollama.stop?.(); server.closeAllConnections(); await new Promise((r) => server.close(r)); db.close(); };
   return app;
 }
