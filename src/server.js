@@ -22,6 +22,7 @@ export async function start(o) {
   app.accounts = new Accounts(db); app.keys = new Keys(db);
   app.ollama = o.ollama ?? new Ollama({ root: o.root, pid: path.join(o.data, 'ollama.pid'), settings: () => db.settings, port: o.ollamaPort, off: o.noOllama });
   app.providers = new Providers(db, app.ollama, secrets, o.net); app.proxy = new Proxy({ db, ollama: app.ollama, providers: app.providers, secrets, net: o.net, quiet: o.quiet });
+  if (!secrets.has('openrouter')) db.run("UPDATE providers SET state='off' WHERE id='openrouter'");
   const brake = new Brake(), live = new Map(); // answers that run now, by key
   app.end = (key) => { for (const x of live.get(key) ?? []) x.res.destroy(); };
   app.endUser = (id) => { for (const s of live.values()) for (const x of s) if (x.user === id) x.res.destroy(); };

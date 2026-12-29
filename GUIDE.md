@@ -31,6 +31,8 @@ Windows may say "Windows protected your PC", because the program is not signed. 
 
 ## 2. Models
 
+**Ollama and OpenRouter are separate.** Use only one, or both. Each has its own switch under **Providers**. Ollama needs no key. OpenRouter is off until you enter its key.
+
 ### Ollama: models on this laptop, private
 1. Install Ollama from https://ollama.com/download
 2. On the website: **Settings, Ollama, Choose folder**. Choose the folder of your models, for example `K:\HomeAI-models`. A folder that has models already is used at once.

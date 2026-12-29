@@ -28,7 +28,7 @@ export class Db {
     this.cache = new Map();
     if (!this.meta('server')) this.put('server', rand(9));
     const p = this.d.prepare('INSERT OR IGNORE INTO providers(id,name,kind,url,state,free) VALUES(?,?,?,?,?,1)');
-    p.run('ollama', 'Ollama', 'ollama', null, 'on'); p.run('openrouter', 'OpenRouter', 'openrouter', 'https://openrouter.ai/api/v1', 'on');
+    p.run('ollama', 'Ollama', 'ollama', null, 'on'); p.run('openrouter', 'OpenRouter', 'openrouter', 'https://openrouter.ai/api/v1', 'off'); // both stand alone: this one begins when he enters its key
     if (!this.meta('picked')) { for (const m of ['openrouter/free', 'google/gemma-4-31b-it:free']) this.run('INSERT OR IGNORE INTO picks VALUES(?,?)', 'openrouter', m); this.put('picked', '1'); }
   }
   q(sql) { let s = this.cache.get(sql); if (!s) this.cache.set(sql, (s = this.d.prepare(sql))); return s; }

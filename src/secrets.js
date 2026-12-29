@@ -18,5 +18,6 @@ export class Secrets {
     const [how, b] = t.split(' ');
     try { const v = Buffer.from(how === 'win' ? await dpapi('Unprotect', b) : b, 'base64').toString(); this.m.set(id, v); return v; } catch { return 'moved'; }
   }
+  has(id) { return fs.existsSync(this.file(id)); }
   remove(id) { this.m.delete(id); fs.rmSync(this.file(id), { force: true }); }
 }

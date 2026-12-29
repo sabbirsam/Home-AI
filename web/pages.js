@@ -7,9 +7,9 @@ export async function home(at) {
   at.append(head(`Hello, ${S.me.user.name}`, h.running ? 'The AI on this server is ready.' : 'The AI at home does not run now.', btn('New key', () => newKey(() => go('keys')), 'main'), btn('Chat', () => go('chat'))),
     el('div', { cls: 'stack' },
       owner && h.waits ? el('div', { cls: 'note warn row' }, el('span', { textContent: h.waits === 1 ? 'One new account waits for you.' : `${h.waits} new accounts wait for you.` }), btn('Look', () => go('users'))) : null,
-      !h.running ? el('div', { cls: 'note bad row' }, el('span', { textContent: h.why || 'Ollama is not running.' }), owner && btn('Open settings', () => go('settings'))) : null,
-      owner && !h.router ? el('div', { cls: 'note row' }, el('span', { textContent: 'No OpenRouter key yet. Without it only the models at home work.' }), btn('Enter it', () => go('providers'))) : null,
+      !h.running && (!owner || h.sources.some((s) => s.home && s.on)) ? el('div', { cls: 'note bad row' }, el('span', { textContent: h.why || 'Ollama is not running.' }), owner && btn('Open settings', () => go('settings'))) : null,
       el('div', { cls: 'grid tiles' }, card(null, meter('Requests today', h.use.day, h.limits.day)), card(null, meter('Tokens today', h.use.tokensDay, h.limits.tokensDay)), card(null, meter('To the internet today', h.use.netDay, h.limits.netDay)), card(null, el('div', { cls: 'soft', textContent: 'My keys' }), el('div', { cls: 'num', textContent: num(h.keys) }), el('a', { cls: 'small', href: '#keys', textContent: 'See them' }))),
+      owner && card('Where answers come from', el('div', { cls: 'list' }, h.sources.map((s) => el('div', { cls: 'item' }, el('div', { cls: 'row' }, el('strong', { textContent: s.name }), place(s.home)), s.on ? tag('On', 'good') : tag('Off')))), el('p', {}, el('br'), el('a', { href: '#providers', textContent: 'Switch them on or off' }))),
       card('Model in memory', h.loaded.length ? h.loaded.map((m) => el('p', {}, el('span', { cls: 'mono', textContent: m.name }), ` ${m.gpu}% on the graphics card`)) : el('p', { cls: 'soft', textContent: h.running ? 'None. The first question loads one, that takes a moment.' : 'None.' }))));
 }
 
