@@ -1,4 +1,4 @@
-import { S, bars, btn, card, check, copy, copyBox, del, dialog, el, field, form, get, head, limitsForm, meter, num, patch, pick, place, post, state, sure, svg, tableOf, tag, toast, when } from './ui.js';
+import { S, bars, btn, card, check, copy, copyBox, del, dialog, el, field, form, get, head, limitsForm, meter, newPass, num, passBox, patch, pick, place, post, state, sure, svg, tableOf, tag, toast, when } from './ui.js';
 import { qr } from './qr.js';
 const go = (p) => { location.hash = p; };
 
@@ -65,8 +65,8 @@ export async function usage(at, again, all = false) {
 }
 
 export async function account(at, again) {
-  const a = await get('/api/account'), o = el('input', { type: 'password', autocomplete: 'current-password', required: true }), n = el('input', { type: 'password', autocomplete: 'new-password', required: true, minLength: 8 }), f = el('form', { cls: 'stack' }, field('Old password', o), field('New password', n, 'At least 8 characters. Use one that you use nowhere else.'), el('button', { cls: 'main', textContent: 'Save new password' }));
-  f.onsubmit = async (e) => { e.preventDefault(); try { await post('/api/account/pass', { old: o.value, pass: n.value }); o.value = n.value = ''; toast('Saved. Other devices are signed out.'); again(); } catch (x) { toast(x.message); } };
+  const a = await get('/api/account'), yes = el('button', { cls: 'main', textContent: 'Save new password' }), o = passBox({ autocomplete: 'current-password' }), n = newPass('New password', (ok) => { yes.disabled = !ok; }), f = el('form', { cls: 'stack' }, field('Old password', o), n, yes);
+  f.onsubmit = async (e) => { e.preventDefault(); try { await post('/api/account/pass', { old: o.input.value, pass: n.input.value }); o.input.value = ''; n.clear(); toast('Saved. Other devices are signed out.'); again(); } catch (x) { toast(x.message); } };
   const kind = (t = '') => `${/iPhone|iPad/.test(t) ? 'iPhone or iPad' : /Android/.test(t) ? 'Android' : /Windows/.test(t) ? 'Windows' : /Mac/.test(t) ? 'Mac' : 'A device'}, ${/Edg\//.test(t) ? 'Edge' : /Firefox/.test(t) ? 'Firefox' : /Chrome/.test(t) ? 'Chrome' : /Safari/.test(t) ? 'Safari' : 'browser'}`;
   at.append(head('My account', `Signed in as ${a.name}.`, btn('Sign out', async () => { await post('/api/signout'); location.reload(); })), el('div', { cls: 'two' }, card('Password', f), card('Signed-in devices', el('div', { cls: 'list' }, a.sessions.map((s) => el('div', { cls: 'item' }, el('div', {}, el('strong', { textContent: kind(s.agent) }), s.here && [' ', tag('this one', 'good')], el('div', { cls: 'small soft', textContent: `${s.ip.replace('::ffff:', '')}, last seen ${when(s.seen)}` })), !s.here && btn('Sign out', async () => { await del(`/api/account/sessions/${s.id}`); again(); })))))));
 }

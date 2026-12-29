@@ -18,6 +18,17 @@ export const copyBox = (text, name = 'Copy') => el('div', { cls: 'copy' }, el('p
 export const num = (n) => (n ?? 0).toLocaleString('en-US'), gb = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`);
 export const when = (t) => { if (!t) return 'never'; const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
 export const field = (label, input, hint) => el('label', { cls: 'f' }, label, input, hint && el('small', { textContent: hint }));
+/** A password with an eye to see it. */
+export function passBox(o = {}) {
+  const i = el('input', { type: 'password', required: true, maxLength: 200, ...o }), eye = el('button', { type: 'button', cls: 'eye' }), draw = () => { const seen = i.type === 'text'; eye.setAttribute('aria-label', seen ? 'Hide the password' : 'Show the password'); eye.title = seen ? 'Hide' : 'Show'; eye.replaceChildren(svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z' }), svg('circle', { cx: 12, cy: 12, r: 3 }), ...(seen ? [svg('path', { d: 'M4 4l16 16' })] : []))); };
+  eye.onclick = (e) => { e.preventDefault(); i.type = i.type === 'text' ? 'password' : 'text'; draw(); i.focus(); }; draw(); const n = el('div', { cls: 'pass' }, i, eye); n.input = i; return n;
+}
+/** A new password, written twice, with a sign for what is right already. change(ok) is told each time. */
+export function newPass(label, change) {
+  const a = passBox({ autocomplete: 'new-password' }), b = passBox({ autocomplete: 'new-password' }), rows = ['At least 6 letters or numbers', 'Both are the same'].map((t) => el('li', {}, el('span', { cls: 'sign', 'aria-hidden': 'true' }), el('span', { textContent: t }))), list = el('ul', { cls: 'checks', 'aria-live': 'polite' }, rows), n = el('div', { cls: 'stack' });
+  const look = () => { const x = a.input.value, y = b.input.value, ok = [x.length >= 6, !!x && x === y]; rows.forEach((r, k) => { const bad = k === 1 && y.length > 0 && !ok[1] && (y.length >= x.length || !x.startsWith(y)); r.className = ok[k] ? 'yes' : bad ? 'no' : ''; r.firstChild.textContent = ok[k] ? '✓' : bad ? '✕' : '○'; r.lastChild.textContent = k === 1 && bad ? 'Not the same yet' : ['At least 6 letters or numbers', 'Both are the same'][k]; }); n.ok = ok.every(Boolean); change?.(n.ok); };
+  a.input.oninput = b.input.oninput = look; n.append(field(label, a), field('The same again', b), list); n.input = a.input; n.clear = () => { a.input.value = b.input.value = ''; look(); }; look(); return n;
+}
 export const check = (label, on, f, hint) => { const i = el('input', { type: 'checkbox', checked: on }); if (f) i.onchange = async () => { i.disabled = true; try { await f(i.checked); } catch (e) { i.checked = !i.checked; toast(e.message); } i.disabled = false; }; const n = el('label', { cls: 'c' }, i, el('span', {}, label, hint && el('span', { cls: 'hint' }, el('br'), hint))); n.box = i; return n; };
 export const pick = (l, v) => el('select', {}, l.map(([a, b]) => el('option', { value: a, textContent: b, selected: a === v })));
 const STATE = { on: ['On', 'good'], paused: ['Paused', 'warn'], blocked: ['Blocked', 'off'], ended: ['Ended', 'off'], wait: ['Waits for you', 'warn'] };

@@ -19,7 +19,7 @@ export class Accounts {
   constructor(db, now) { this.db = db; this.brake = new Brake(now); this.nobody = hashPass(rand()); }
   get empty() { return !this.db.one("SELECT 1 x FROM users WHERE role='owner'"); }
   name(raw) { const n = str(raw, 40).replace(/\s+/g, ' '); if (!NAME.test(n)) throw new No(400, 'The name needs 3 to 30 letters or numbers.'); return n; }
-  pass(raw) { const p = typeof raw === 'string' ? raw : ''; if (p.length < 8) throw new No(400, 'The password needs at least 8 characters.'); if (p.length > 200) throw new No(400, 'The password is too long.'); return p; }
+  pass(raw) { const p = typeof raw === 'string' ? raw : ''; if (p.length < 6) throw new No(400, 'The password needs at least 6 characters.'); if (p.length > 200) throw new No(400, 'The password is too long.'); return p; }
   async add(rawName, rawPass, role, state) {
     const name = this.name(rawName), pass = await hashPass(this.pass(rawPass));
     if (role === 'owner' && !this.empty) throw new No(409, 'There is an owner already.');
