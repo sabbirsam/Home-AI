@@ -180,6 +180,7 @@ Later, to a real server: see `server-plan/plan2-server.md`.
 | Phone cannot open the page | Same Wi-Fi, not the guest Wi-Fi? Menu: **Let phones and other laptops in**. In the router, "AP isolation" must be off |
 | It worked yesterday | The address changed. Menu: **Copy the address for phones** |
 | "Ollama is not installed yet" | Install it, or **Settings, Choose program** |
+| Every answer takes very long | Page **Home** says why. Mostly the graphics card is not used: install the newest NVIDIA driver, restart, plug in the charger. `home-ai.cmd doctor` shows the card and its driver |
 | "The model folder cannot be opened" | Is the drive connected? |
 | Very slow | Take a smaller model, or a smaller memory window under **Settings** |
 | It forgets the beginning | A bigger memory window, 16,384 or more |

@@ -6,7 +6,7 @@ import { rights } from './devices.js';
 import { hasAny, readWho } from './files.js';
 import { LIMITS, readLimits } from './keys.js';
 import { fits, Library, MAKERS } from './library.js';
-import { ADVICE, byHand, folders, found, freeDisk, pc, pick } from './ollama.js';
+import { ADVICE, byHand, cards, slowWhy, folders, found, freeDisk, pc, pick } from './ollama.js';
 import { No, addresses, day, json, sha, str } from './util.js';
 
 const OWNER = (c) => { if (c.user.role !== 'owner') throw new No(403, 'Only the owner can do this.'); };
@@ -52,7 +52,8 @@ export function api(app) {
   on('POST', '/api/files/do', async (c) => { const r = await (await disk(c)).act({ ...c.body, who: c.user.name }); db.log(c.user.name, r.what, r.text + from(c)); return { ok: true, ...r }; });
 
   app.whoOf = whoOf;
-  on('GET', '/api/home', async (c) => ({ use: db.used('user', c.user.id), limits: keys.ofUser(c.user), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', c.user.id).n, running: await ollama.alive(), why: ollama.why, loaded: await ollama.loaded(), ...(c.user.role === 'owner' ? { waits: db.one("SELECT count(*) n FROM users WHERE state='wait'").n, sources: providers.all().map((p) => ({ name: p.name, home: p.kind === 'ollama', on: p.state === 'on' })) } : {}) }));
+  let all; const slow = () => (ollama.device && !ollama.device.card ? slowWhy({ device: ollama.device, exe: ollama.exe, gpu: pc().gpu, all: (all ??= cards()) }) : ''); app.slow = slow;
+  on('GET', '/api/home', async (c) => ({ slow: slow(), use: db.used('user', c.user.id), limits: keys.ofUser(c.user), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', c.user.id).n, running: await ollama.alive(), why: ollama.why, loaded: await ollama.loaded(), ...(c.user.role === 'owner' ? { waits: db.one("SELECT count(*) n FROM users WHERE state='wait'").n, sources: providers.all().map((p) => ({ name: p.name, home: p.kind === 'ollama', on: p.state === 'on' })) } : {}) }));
   on('GET', '/api/keys', (c) => ({ keys: db.all('SELECT * FROM keys WHERE user=? ORDER BY made DESC', c.user.id).map((k) => keyOut(k)), most: c.user.role === 'owner' ? null : db.settings.keysEach }));
   on('POST', '/api/keys', (c) => ({ ...keys.make(c.user, c.body), ...urls() }));
   const mine = (c) => { const k = db.one('SELECT k.*, u.name uname FROM keys k JOIN users u ON u.id=k.user WHERE k.id=?', c.at.id); if (!k || (k.user !== c.user.id && c.user.role !== 'owner')) throw new No(404, 'This key does not exist.'); return k; };

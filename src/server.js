@@ -49,7 +49,7 @@ export async function start(o) {
       const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1], given = bearer ?? req.headers['x-api-key']; let k;
       if (!given) throw new No(401, 'A key is needed. Make one on the website of Home AI.');
       try { k = app.keys.find(given); } catch (e) { brake.wrong(`key ${ip}`); throw e; }
-      if (req.method === 'GET' && p === '/v1/key') return send(res, 200, app.keys.about(k));
+      if (req.method === 'GET' && p === '/v1/key') return send(res, 200, { ...app.keys.about(k), graphics: app.ollama.device ? { card: app.ollama.device.card, name: app.ollama.device.name } : null, loaded: await app.ollama.loaded(), ...(app.slow() ? { slow: app.slow() } : {}) });
       app.keys.ready(k); const user = { id: k.user, name: k.uname, role: k.role, limits: k.ulimits };
       if (req.method === 'GET' && p === '/v1/models') {
         const l = await app.providers.list(), mine = l.models.filter((m) => app.providers.may(m, user, k));

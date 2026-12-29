@@ -30,7 +30,7 @@ export class Ollama {
     if (await this.alive()) { this.why = `Another program uses port ${this.port}.`; return; }
     try { fs.mkdirSync(this.folder, { recursive: true }); } catch { this.why = `The model folder ${this.folder} cannot be opened. Is the drive connected? You can choose another folder under Settings, Ollama.`; return; }
     const s = this.o.settings(), c = (this.child = spawn(exe, ['serve'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${this.port}`, OLLAMA_MODELS: this.folder, OLLAMA_CONTEXT_LENGTH: String(s.window), OLLAMA_KEEP_ALIVE: s.keep, OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NOPRUNE: '1', OLLAMA_NO_CLOUD: '1', LLAMA_ARG_CACHE_RAM: String(memo()) } }));
-    c.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-4000); });
+    this.device = null; c.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-4000); if (!this.device?.card) for (const x of this.tail.matchAll(/msg="inference compute"[^\n]*?library=(\S+)[^\n]*\n/g)) this.device = readDevice(x[0]); });
     c.on('error', (e) => { this.why = `Ollama did not start: ${e.message}`; });
     c.on('exit', () => { if (this.child !== c) return; this.child = null; if (!this.stopped) { this.why = 'Ollama ended. It is started again.'; setTimeout(() => { if (!this.stopped) this.start(); }, 5000).unref(); } });
     fs.writeFileSync(this.o.pid, String(c.pid));
@@ -96,6 +96,17 @@ export async function byHand(raw, folder, net = fetch) {
   const every = (await r.json()).layers ?? [], n = pieces(every); if (n) throw new No(409, `This model comes in ${n} small pieces and not in one file, so a browser cannot get it. Only “Download” can.`);
   const l = every.filter((x) => /^sha256:[0-9a-f]{64}$/.test(x.digest)), dir = path.join(folder, 'blobs'), size = (f) => { try { return fs.statSync(f).size; } catch { return -1; } };
   return { name, folder: dir, total: l.reduce((n, x) => n + x.size, 0), files: l.filter((x) => x.size > 5e7).map((x) => { const file = x.digest.replace(':', '-'), has = size(path.join(dir, file)); return { url: `${base}/blobs/${x.digest}`, file, size: x.size, state: has === x.size ? 'there' : has >= 0 ? 'wrong' : 'missing' }; }) };
+}
+/** “inference compute … library=CUDA … description="NVIDIA …" … driver=13.3 … total="6.0 GiB"”: what Ollama really calculates with. */
+export function readDevice(l) { const f = (k) => new RegExp(`(?:^|\\s)${k}=(?:"([^"]*)"|(\\S+))`).exec(l), v = (k) => { const m = f(k); return m ? m[1] ?? m[2] : ''; }, lib = v('library'); return { card: !!lib && !/^cpu$/i.test(lib), lib, name: v('description') || v('name'), driver: v('driver'), total: v('total') }; }
+/** All graphics cards Windows knows, with their drivers. */
+export function cards() { if (process.platform !== 'win32') return []; try { return [JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; @(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,Status) | ConvertTo-Json -Compress"], { windowsHide: true, encoding: 'utf8', timeout: 15_000 }))].flat().map((x) => ({ name: x.Name, driver: x.DriverVersion, ok: x.Status === 'OK' })); } catch { return []; } }
+/** Why a model runs on the processor, in plain words. '' when all is well. */
+export function slowWhy({ device, exe, gpu, all }) {
+  if (!device || device.card) return ''; const nv = all.filter((x) => /nvidia|geforce|rtx|gtx/i.test(x.name)), lib = exe && path.join(path.dirname(exe), 'lib', 'ollama'), has = lib && fs.existsSync(lib) && fs.readdirSync(lib).some((n) => /^(cuda|rocm|vulkan)/.test(n)), begin = 'Ollama does not use a graphics card, so every answer is very slow.';
+  if (!has) return `${begin} The folder “lib” of Ollama is missing or not whole beside ${exe}. Copy the whole Ollama folder again, or install Ollama from ollama.com/download.`;
+  if (nv.length && !gpu) return `${begin} Windows shows ${nv[0].name}, but its NVIDIA driver does not answer. Install the newest driver from nvidia.com/drivers and restart the laptop.`; if (nv.length) return `${begin} ${nv[0].name} is there with driver ${nv[0].driver}. Install the newest driver from nvidia.com/drivers, restart the laptop, and plug in the charger.`;
+  return `${begin} Windows shows ${all.map((x) => x.name).join(', ') || 'no graphics card'}. ${all.length ? 'If this laptop has an NVIDIA card, its driver is missing: get it from nvidia.com/drivers.' : ''}`;
 }
 /** What this laptop can carry. */
 export function pc() {
