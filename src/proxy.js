@@ -10,6 +10,7 @@ export class Line {
   }
   next() { let i = -1; this.wait.forEach((w, n) => { if (i < 0 || (this.last.get(w.user) ?? 0) < (this.last.get(this.wait[i].user) ?? 0)) i = n; }); if (i < 0) { this.busy = false; return; } const [w] = this.wait.splice(i, 1); this.last.set(w.user, ++this.n); w.ok(); }
 }
+const CRASH = /process has terminated|CUDA error|exit status|failed to load/i;
 const about = (n) => Math.ceil(n / 3.6);
 const textOf = (b) => JSON.stringify([b.messages ?? '', b.system ?? '', b.tools ?? '']).replace(/data:[^"]{200,}|"data":"[^"]{200,}"/g, '').length;
 /** The words of an error, in the form the app expects. */
@@ -31,9 +32,12 @@ export class Proxy {
       if (m.home) out = await this.line.enter(user.id, gone.signal);
       beat();
       const base = m.home ? this.ollama.url + '/v1' : m.p.url, extra = style === 'anthropic' ? Object.fromEntries(['anthropic-version', 'anthropic-beta'].filter((h) => req.headers[h]).map((h) => [h, req.headers[h]])) : {};
-      let r; try { r = await this.net(base + (style === 'anthropic' ? '/messages' : '/chat/completions'), { method: 'POST', headers: { 'content-type': 'application/json', ...extra, ...this.providers.headers(m.p, secret) }, body: JSON.stringify(b), signal: gone.signal, redirect: 'error' }); }
+      const call = async () => { try { return await this.net(base + (style === 'anthropic' ? '/messages' : '/chat/completions'), { method: 'POST', headers: { 'content-type': 'application/json', ...extra, ...this.providers.headers(m.p, secret) }, body: JSON.stringify(b), signal: gone.signal, redirect: 'error' }); }
       catch (e) { if (gone.signal.aborted) { sent = true; throw e; } // the model had begun
-         throw new No(503, m.home ? this.ollama.why || 'Ollama is not running on the server.' : `${m.p.name} cannot be reached. Is the internet there?`); }
+         throw new No(503, m.home ? this.ollama.why || 'Ollama is not running on the server.' : `${m.p.name} cannot be reached. Is the internet there?`); } };
+      let r = await call(); beat();
+      // the model program died while it loaded, mostly because the graphics card was full for a moment. Once more
+      if (m.home && r.status >= 500 && CRASH.test(await r.clone().text().catch(() => ''))) { await new Promise((ok) => setTimeout(ok, 3000)); if (gone.signal.aborted) { sent = true; throw new Error('gone'); } r = await call(); beat(); }
       if (!r.ok) throw await this.refused(r, m);
       sent = true; const type = r.headers.get('content-type') ?? 'application/json';
       if (/event-stream/i.test(type)) {
@@ -89,6 +93,7 @@ export class Proxy {
     if (r.status === 402) return new No(402, `${m.p.name} wants money for this model. Choose a free one.`);
     if (r.status === 429) return new No(429, `${m.p.name}: the free limit is used up or the model is busy. Try again later or take a model at home.`, { code: 'provider_limit', wait: wait ?? 60 });
     if (r.status === 404) return new No(404, m.home ? `“${m.model}” is not in the model folder.` : `${m.p.name} does not have “${m.model}” any more. Choose another one.`, { code: 'model' });
+    if (m.home && CRASH.test(w)) return new No(503, `The model could not start on the graphics card. ${(await this.ollama.rival?.().catch(() => '')) || 'Close programs that use much graphics memory, then try again.'}`);
     if (m.home && /requires more system memory|out of memory|insufficient/i.test(w)) return new No(503, 'This model is too big for this laptop. Take a smaller one.');
     return new No(r.status >= 500 ? 502 : 400, `${m.p.name}: ${w || `error ${r.status}`}`);
   }

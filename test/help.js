@@ -11,7 +11,7 @@ export async function fakeOllama() {
     if (q.url === '/api/show') return out(j.model === 'embed:1b' ? { capabilities: ['embedding'], model_info: {} } : { capabilities: ['completion', 'tools', 'thinking'], model_info: { 'x.context_length': 40960 }, details: { parameter_size: '1B' } });
     if (q.url === '/api/ps') return out({ models: [{ name: 'small:1b', size: 100, size_vram: 80 }] });
     if (q.url === '/api/pull') { if (s.fault) return out({ error: s.fault }, 412); r.writeHead(200); r.write('{"status":"pulling manifest"}\n{"status":"x","digest":"d","total":100,"completed":50}\n'); await wait(60); return r.end('{"status":"x","digest":"d","total":100,"completed":100}\n{"status":"success"}\n'); }
-    s.asked.push({ url: q.url, body: j, headers: q.headers }); if (j.model !== 'small:1b') return out({ error: { message: 'model not found' } }, 404);
+    s.asked.push({ url: q.url, body: j, headers: q.headers }); if (s.crash > 0) { s.crash--; return out({ error: { message: 'llama-server process has terminated: exit status 0xc0000409: CUDA error: shared object initialization failed' } }, 500); } if (j.model !== 'small:1b') return out({ error: { message: 'model not found' } }, 404);
     s.running++; s.most = Math.max(s.most, s.running); let gone = false; r.on('close', () => { s.running--; if (!r.writableFinished) { gone = true; s.stopped++; } });
     if (s.script?.length && j.stream) { // a model that uses tools, step by step
       const p = s.script.shift(), a = typeof p === 'function' ? p(j) : p; r.writeHead(200, { 'content-type': 'text/event-stream' }); const w = (d, f = null) => r.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: d, finish_reason: f }] })}\n\n`); await wait(a.wait ?? 0); if (gone) return;

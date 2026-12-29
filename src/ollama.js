@@ -61,6 +61,8 @@ export class Ollama {
     return out;
   }
   async loaded() { return ((await this.ask('/api/ps', null, 2000).catch(() => null))?.models ?? []).map((m) => ({ name: m.name, size: m.size, gpu: m.size ? Math.round((100 * (m.size_vram ?? 0)) / m.size) : 0 })); }
+  /** Another Ollama on this laptop that holds a model right now, for example the one of Speakle. Both want the same graphics card. */
+  async rival() { if (this.port === 11434) return ''; const l = ((await fetch('http://127.0.0.1:11434/api/ps', { signal: AbortSignal.timeout(1200) }).then((r) => r.json()).catch(() => null))?.models ?? []).filter((m) => m.size_vram > 0); return l.length ? `Another Ollama on this laptop (probably the one of Speakle) holds ${l.map((m) => m.name).join(', ')} in the graphics card at the same time. Use only one: in Speakle switch its own “Ollama” off and connect it to Home AI with a key.` : ''; }
   async remove(name) { const r = await fetch(this.url + '/api/delete', { method: 'DELETE', body: JSON.stringify({ model: name }), signal: AbortSignal.timeout(30_000) }); if (!r.ok) throw new No(404, 'This model is not in the folder.'); }
   /** Downloads a model into the folder. One at a time. */
   async get(raw) {
