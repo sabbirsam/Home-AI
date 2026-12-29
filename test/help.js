@@ -10,7 +10,7 @@ export async function fakeOllama() {
     if (q.url === '/api/tags') return out({ models: [{ name: 'small:1b', digest: 'a', size: 1e9, modified_at: '2026-12-01T00:00:00Z' }, { name: 'embed:1b', digest: 'b', size: 1e8, modified_at: '2026-12-01T00:00:00Z' }, { name: 'big:cloud', digest: 'c', size: 1, modified_at: '2026-12-01T00:00:00Z' }] });
     if (q.url === '/api/show') return out(j.model === 'embed:1b' ? { capabilities: ['embedding'], model_info: {} } : { capabilities: ['completion', 'tools', 'thinking'], model_info: { 'x.context_length': 40960 }, details: { parameter_size: '1B' } });
     if (q.url === '/api/ps') return out({ models: [{ name: 'small:1b', size: 100, size_vram: 80 }] });
-    if (q.url === '/api/pull') { r.writeHead(200); r.write('{"status":"pulling manifest"}\n{"status":"x","digest":"d","total":100,"completed":50}\n'); await wait(60); return r.end('{"status":"x","digest":"d","total":100,"completed":100}\n{"status":"success"}\n'); }
+    if (q.url === '/api/pull') { if (s.fault) return out({ error: s.fault }, 412); r.writeHead(200); r.write('{"status":"pulling manifest"}\n{"status":"x","digest":"d","total":100,"completed":50}\n'); await wait(60); return r.end('{"status":"x","digest":"d","total":100,"completed":100}\n{"status":"success"}\n'); }
     s.asked.push({ url: q.url, body: j, headers: q.headers }); if (j.model !== 'small:1b') return out({ error: { message: 'model not found' } }, 404);
     s.running++; s.most = Math.max(s.most, s.running); let gone = false; r.on('close', () => { s.running--; if (!r.writableFinished) { gone = true; s.stopped++; } });
     const ant = q.url === '/v1/messages';

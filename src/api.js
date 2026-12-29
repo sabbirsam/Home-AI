@@ -4,6 +4,7 @@ import path from 'node:path';
 import { checkPass } from './auth.js';
 import { rights } from './devices.js';
 import { LIMITS, readLimits } from './keys.js';
+import { fits, Library, MAKERS } from './library.js';
 import { ADVICE, byHand, folders, found, freeDisk, pc, pick } from './ollama.js';
 import { No, addresses, day, json, sha, str } from './util.js';
 
@@ -128,6 +129,9 @@ export function api(app) {
 
   const pull = () => { const p = ollama.pull; return p ? { name: p.name, text: p.text, part: p.part, got: p.got, total: p.total, done: p.done, ok: p.ok } : null; };
   own('GET', '/api/local', async () => { const p = pc(), have = await ollama.models().catch(() => null), gb = p.gpu?.gb ?? 0; return { pc: p, folder: ollama.folder, free: freeDisk(ollama.folder), running: have !== null, why: ollama.why, models: have ?? [], found: found(ollama.folder), loaded: await ollama.loaded(), pull: pull(), advice: ADVICE.map((a) => ({ ...a, fits: gb ? a.need <= gb : a.gb <= p.ram / 4, have: !!have?.some((m) => m.model === a.name) })) }; });
+  const lib = new Library(app.net); let what; const laptop = () => (what ??= pc());
+  own('GET', '/api/library', async () => { const [models, have] = await Promise.all([lib.list(), ollama.models().catch(() => null)]); return { models, makers: MAKERS, folder: ollama.folder, free: freeDisk(ollama.folder), running: have !== null, why: ollama.why, have: (have ?? []).map((m) => m.model), pull: pull() }; });
+  own('GET', '/api/library/one', async (c) => ({ versions: (await lib.one(c.url.searchParams.get('name') ?? '')).map(({ tag, size, window, pieces }) => ({ tag, size, window, pieces, fit: fits(size, laptop()) })) }));
   own('GET', '/api/pull', () => ({ pull: pull() }));
   own('POST', '/api/pull', async (c) => { await ollama.get(c.body.name); db.log(c.user.name, 'Model download started', str(c.body.name)); return { pull: pull() }; });
   own('GET', '/api/byhand', (c) => byHand(c.url.searchParams.get('name'), ollama.folder));

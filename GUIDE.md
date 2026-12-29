@@ -36,7 +36,9 @@ Windows may say "Windows protected your PC", because the program is not signed. 
 ### Ollama: models on this laptop, private
 1. Install Ollama from https://ollama.com/download
 2. On the website: **Settings, Ollama, Choose folder**. The folder window of Windows opens. Choose the folder of your models, for example `K:\HomeAI-models`. This works only on this laptop. A folder that has models already is used at once.
-3. **Models, Download a model**: write a name or press Download at a suggestion. You see how far it is. If it stops, start it again and it goes on.
+3. **Models, Add a model**: the newest models of ollama.com stand there by themselves, with size, day and whether they fit this laptop. Search, or choose “Writing code”, “Uses tools” or “Sees pictures”. One press on **Download** gets it. You see how far it is. If it stops, start it again and it goes on.
+   - **Get it** is there when Home AI cannot download it (no space, Ollama too old, Ollama off), or when you want your browser to do it. It shows the link of each big file, the exact name the file needs, and the folder it belongs in. Then press **Finish**.
+   - **Makes pictures or video**: Ollama cannot do that on Windows. These models need another free program, ComfyUI. The window shows the links, names and folders. They do not appear in the chat of Home AI.
 
 | Your graphics card | Good model | Size |
 |---|---|---|
@@ -58,7 +60,7 @@ Nothing is downloaded.
 Free use is about 50 requests a day for your whole OpenRouter account. **Only free models** is on, so nothing can cost money.
 
 ### Your own model names
-**Models, New model**: give a model your own name, such as `home-chat`, choose the provider and the model, and write instructions if you like. Later you can put a better model behind the same name. No app has to change.
+**Models, New name**: give a model your own name, such as `home-chat`, choose the provider and the model, and write instructions if you like. Later you can put a better model behind the same name. No app has to change.
 
 ---
 

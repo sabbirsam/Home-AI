@@ -23,7 +23,7 @@ export async function start(o) {
   const db = new Db(o.data), secrets = new Secrets(o.data), app = { db, secrets, port: o.port, version: '1.0.0', root: path.resolve(import.meta.dirname, '..'), https: !!o.proxy, backups: path.join(o.root, 'backups') };
   app.accounts = new Accounts(db); app.keys = new Keys(db);
   app.ollama = o.ollama ?? new Ollama({ root: o.root, pid: path.join(o.data, 'ollama.pid'), settings: () => db.settings, port: o.ollamaPort, off: o.noOllama });
-  app.providers = new Providers(db, app.ollama, secrets, o.net); app.proxy = new Proxy({ db, ollama: app.ollama, providers: app.providers, secrets, net: o.net, quiet: o.quiet });
+  app.net = o.net; app.providers = new Providers(db, app.ollama, secrets, o.net); app.proxy = new Proxy({ db, ollama: app.ollama, providers: app.providers, secrets, net: o.net, quiet: o.quiet });
   app.devices = new Devices({ db, ...o.devices });
   app.files = new Files({ db, own: [path.resolve(o.data), path.join(path.resolve(o.root), 'backups')], off: o.proxy ? 'This is not possible on a server on the internet.' : '', ...o.files });
   if (!secrets.has('openrouter')) db.run("UPDATE providers SET state='off' WHERE id='openrouter'");

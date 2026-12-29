@@ -3,11 +3,14 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pieces } from './library.js';
 import { No } from './util.js';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const NAME = /^(?:hf\.co\/)?[\w.-]+(?:\/[\w.-]+){0,2}(?::[\w.-]+)?$/;
 export const freeDisk = (p) => { for (let at = path.resolve(p); ; at = path.dirname(at)) { try { const s = fs.statfsSync(at); return s.bavail * s.bsize; } catch { if (path.dirname(at) === at) return null; } } };
 
+/** Old talks the model server may keep in the normal memory, in MB. By itself it takes up to 8 GB, and then Windows fills drive C: with its memory file. */
+export const memo = (ram = os.totalmem() / 1e9) => (ram < 20 ? 512 : ram < 40 ? 2048 : 8192);
 export class Ollama {
   constructor(o) { this.o = o; this.port = o.port ?? 11470; this.child = null; this.why = ''; this.tail = ''; this.pull = null; this.info = new Map(); this.starting = null; }
   get url() { return `http://127.0.0.1:${this.port}`; }
@@ -26,7 +29,7 @@ export class Ollama {
     this.orphan();
     if (await this.alive()) { this.why = `Another program uses port ${this.port}.`; return; }
     try { fs.mkdirSync(this.folder, { recursive: true }); } catch { this.why = `The model folder ${this.folder} cannot be opened. Is the drive connected?`; return; }
-    const s = this.o.settings(), c = (this.child = spawn(exe, ['serve'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${this.port}`, OLLAMA_MODELS: this.folder, OLLAMA_CONTEXT_LENGTH: String(s.window), OLLAMA_KEEP_ALIVE: s.keep, OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NOPRUNE: '1', OLLAMA_NO_CLOUD: '1' } }));
+    const s = this.o.settings(), c = (this.child = spawn(exe, ['serve'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${this.port}`, OLLAMA_MODELS: this.folder, OLLAMA_CONTEXT_LENGTH: String(s.window), OLLAMA_KEEP_ALIVE: s.keep, OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NOPRUNE: '1', OLLAMA_NO_CLOUD: '1', LLAMA_ARG_CACHE_RAM: String(memo()) } }));
     c.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-4000); });
     c.on('error', (e) => { this.why = `Ollama did not start: ${e.message}`; });
     c.on('exit', () => { if (this.child !== c) return; this.child = null; if (!this.stopped) { this.why = 'Ollama ended. It is started again.'; setTimeout(() => { if (!this.stopped) this.start(); }, 5000).unref(); } });
@@ -80,7 +83,7 @@ export class Ollama {
         }
       }
       if (!p.ok) throw new Error('The download ended too early. Start it again, it goes on where it stopped.');
-    })().catch((e) => { p.text = p.ok ? p.text : e.name === 'AbortError' ? 'Stopped. Start it again and it goes on.' : /file does not exist|not found/i.test(e.message) ? 'There is no model with this name.' : e.message; }).finally(() => { p.done = true; });
+    })().catch((e) => { p.text = p.ok ? p.text : e.name === 'AbortError' ? 'Stopped. Start it again and it goes on.' : /newer version/i.test(e.message) ? 'This model needs a newer version of Ollama than the one on this laptop.' : /file does not exist|not found/i.test(e.message) ? 'There is no model with this name.' : e.message; }).finally(() => { p.done = true; });
   }
 }
 /** For downloading the big files with a browser: the address of each, and the exact name it needs in the folder. The small ones Ollama gets by itself. */
@@ -88,7 +91,8 @@ export async function byHand(raw, folder, net = fetch) {
   const name = String(raw ?? '').trim(); if (!NAME.test(name) || /^hf\.co\//.test(name)) throw new No(400, 'Write the name as on ollama.com, for example qwen3.5:9b.');
   const [full, tag = 'latest'] = name.split(':'), repo = full.includes('/') ? full : `library/${full}`, base = `https://registry.ollama.ai/v2/${repo}`, r = await net(`${base}/manifests/${tag}`, { headers: { accept: 'application/vnd.docker.distribution.manifest.v2+json' }, signal: AbortSignal.timeout(15_000) }).catch(() => { throw new No(502, 'ollama.com cannot be reached. Is the internet there?'); });
   if (!r.ok) throw new No(404, 'There is no model with this name.');
-  const l = ((await r.json()).layers ?? []).filter((x) => /^sha256:[0-9a-f]{64}$/.test(x.digest)), dir = path.join(folder, 'blobs'), size = (f) => { try { return fs.statSync(f).size; } catch { return -1; } };
+  const every = (await r.json()).layers ?? [], n = pieces(every); if (n) throw new No(409, `This model comes in ${n} small pieces and not in one file, so a browser cannot get it. Only “Download” can.`);
+  const l = every.filter((x) => /^sha256:[0-9a-f]{64}$/.test(x.digest)), dir = path.join(folder, 'blobs'), size = (f) => { try { return fs.statSync(f).size; } catch { return -1; } };
   return { name, folder: dir, total: l.reduce((n, x) => n + x.size, 0), files: l.filter((x) => x.size > 5e7).map((x) => { const file = x.digest.replace(':', '-'), has = size(path.join(dir, file)); return { url: `${base}/blobs/${x.digest}`, file, size: x.size, state: has === x.size ? 'there' : has >= 0 ? 'wrong' : 'missing' }; }) };
 }
 /** What this laptop can carry. */
@@ -97,7 +101,7 @@ export function pc() {
   return { name: os.hostname(), cpu: os.cpus()[0]?.model.trim() ?? '', ram: Math.round(os.totalmem() / 1e9), gpu };
 }
 /** Good ones for tools and talk, by size. need: graphics memory to run fast, with room for the talk. */
-export const ADVICE = [['qwen3.5:2b', 2.7, 4], ['qwen3:4b-instruct', 2.5, 5], ['qwen3.5:4b', 3.3, 6], ['qwen3:8b', 5.2, 8], ['qwen3.5:9b', 6.6, 8], ['gemma4:12b', 8, 12], ['gpt-oss:20b', 14, 16], ['qwen3-coder:30b', 19, 24]].map(([name, gb, need]) => ({ name, gb, need }));
+export const ADVICE = [['qwen3.5:2b', 2.7, 4], ['qwen3:4b-instruct', 2.5, 5], ['qwen3.5:4b', 3.3, 6], ['qwen3.5:9b', 6.6, 8], ['mimo-v2.6:9b', 6.6, 8], ['gemma4:12b', 8, 12], ['gpt-oss:20b', 14, 16], ['qwen3-coder:30b', 19, 24]].map(([name, gb, need]) => ({ name, gb, need }));
 /** Folders on this PC that hold Ollama models already: the usual places, and folders on each drive whose name speaks of it. Only names are read. */
 export function found(but = '', roots = process.platform === 'win32' ? [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => l + ':\\') : ['/']) {
   const kids = (p) => { try { return fs.readdirSync(p, { withFileTypes: true }).filter((f) => f.isDirectory()).map((f) => path.join(p, f.name)); } catch { return []; } }, names = (p) => { const m = path.join(p, 'manifests'), out = []; for (const host of kids(m)) for (const lib of kids(host)) for (const x of kids(lib)) { let l = []; try { l = fs.readdirSync(x); } catch { /* closed */ } for (const t of l) out.push(`${path.basename(lib) === 'library' ? '' : path.basename(lib) + '/'}${path.basename(x)}:${t}`); } return out; };
