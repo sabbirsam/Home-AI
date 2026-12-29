@@ -6,6 +6,9 @@ export function el(tag, o = {}, ...kids) {
   n.append(...kids.flat(3).filter((x) => x !== null && x !== undefined && x !== false).map((x) => (typeof x === 'number' ? String(x) : x))); return n;
 }
 export const svg = (tag, o = {}, ...kids) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(o)) if (k.startsWith('on')) n[k] = v; else n.setAttribute(k, v); n.append(...kids); return n; };
+/** Shapes for folders and drives. */
+const SHAPES = { folder: ['M3 6h6l2 2h10v11H3z'], drive: ['M3 13l3-8h12l3 8v6H3z', 'M3 13h18', 'M17 16h.01'], usb: ['M8 9V3h8v6', 'M6 9h12v9a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z'], up: ['M12 19V6', 'M6 12l6-6 6 6'], file: ['M6 3h8l4 4v14H6z', 'M14 3v4h4'] };
+export const icon = (kind) => svg('svg', { class: `ico ${kind}`, viewBox: '0 0 24 24', 'aria-hidden': 'true' }, ...(SHAPES[kind] ?? SHAPES.file).map((d) => svg('path', { d })));
 export const btn = (text, f, cls = '', o = {}) => { const b = el('button', { type: 'button', cls, textContent: text, ...o }); b.onclick = async () => { b.disabled = true; try { await f(b); } catch (e) { toast(e.message); } finally { b.disabled = false; } }; return b; };
 export async function ask(how, p, body) {
   let r; try { r = await fetch(p, { method: how, headers: { 'x-home-ai': '1', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); } catch { throw new Error('Home AI does not answer. Is the laptop on, and are you in the same Wi-Fi?'); }

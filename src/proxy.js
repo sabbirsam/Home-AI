@@ -18,7 +18,7 @@ export function fault(style, e) { const s = e instanceof No ? e.status : 500, m 
 export class Proxy {
   constructor({ db, ollama, providers, secrets, net = fetch, quiet = 300_000 }) { Object.assign(this, { db, ollama, providers, secrets, net, quiet }); this.line = new Line(); }
   /** m: from Providers.find. key: its id, or 'chat' for the website. */
-  async run({ req, res, style, body, m, user, key }) {
+  async run({ req, res, style, body, m, user, key, done = () => {} }) {
     const gone = new AbortController(), leave = () => { if (!res.writableFinished) gone.abort(); }; res.on('close', leave);
     const began = Date.now(), count = { tin: null, tout: null, chars: 0 }; let sent = false, result = 'ok', out = null, timer;
     const beat = () => { clearTimeout(timer); timer = setTimeout(() => { result = 'too slow'; gone.abort(); }, this.quiet); };
@@ -58,7 +58,7 @@ export class Proxy {
       else if (!gone.signal.aborted) throw e;
     } finally {
       clearTimeout(timer); res.off('close', leave); out?.();
-      if (sent) { const missing = count.tin === null || count.tout === null; this.db.count({ user: user.id, key, provider: m.provider, model: m.id, net: !m.home, tin: count.tin ?? about(textOf(body)), tout: count.tout ?? about(count.chars), about: missing, ms: Date.now() - began, result }); }
+      if (sent) { const missing = count.tin === null || count.tout === null; const tin = count.tin ?? about(textOf(body)), tout = count.tout ?? about(count.chars); done(tin + tout); this.db.count({ user: user.id, key, provider: m.provider, model: m.id, net: !m.home, tin, tout, about: missing, ms: Date.now() - began, result }); }
     }
   }
   async shape(style, body, m) {

@@ -35,7 +35,7 @@ Windows may say "Windows protected your PC", because the program is not signed. 
 
 ### Ollama: models on this laptop, private
 1. Install Ollama from https://ollama.com/download
-2. On the website: **Settings, Ollama, Choose folder**. Choose the folder of your models, for example `K:\HomeAI-models`. A folder that has models already is used at once.
+2. On the website: **Settings, Ollama, Choose folder**. The folder window of Windows opens. Choose the folder of your models, for example `K:\HomeAI-models`. This works only on this laptop. A folder that has models already is used at once.
 3. **Models, Download a model**: write a name or press Download at a suggestion. You see how far it is. If it stops, start it again and it goes on.
 
 | Your graphics card | Good model | Size |
@@ -84,7 +84,7 @@ Make one key for each app. Then you can pause, change, limit or delete one witho
 In **Settings**, a memory window of 8,192 is quick for Speakle, 16,384 lets it keep more.
 
 ### Phone, tablet or another laptop
-Same Wi-Fi. Open the address, or scan the code on the page **Connect**. Sign in, then **Chat**. "Add to Home Screen" gives you an icon.
+Same Wi-Fi. Open the address, or scan the code on the page **Connect**. Sign in once: the phone stays connected until you sign out. On **Home** you see all models with their provider. **Chat** talks to one, **Make a key** makes a key for it. "Add to Home Screen" gives you an icon.
 
 ### VS Code with Claude Code
 Page **Connect**, box "VS Code with Claude Code": copy the text into `.claude/settings.local.json` of **one** project, and put your key in. Without that file Claude works as before. Small models are weak at big coding tasks.
@@ -105,7 +105,31 @@ Choose "OpenAI compatible". URL: `http://ADDRESS:8787/v1`, your key, and a model
 
 ---
 
-## 6. Move it to the second laptop
+## 6. Drives: the files of this laptop from your phone
+1. **Settings, Drives of this laptop:** switch it on, choose **Read** or **Read and write**, and what each drive and pen drives may do. Save with your password.
+2. On the phone: **Drives**. Enter your password once. It stays open on that device until you sign out.
+
+| Right | What you can do |
+|---|---|
+| Off | Nothing |
+| Read | Open, search, watch, download. Folders come as a zip |
+| Read and write | Also upload, copy, rename, make folders |
+
+- Only the owner can do this. Never other users, and never with a key.
+- Nothing can be deleted or overwritten from another device. A name that is taken gets a number.
+- A pen drive appears by itself. Some folders of Windows stay closed, because Windows does not allow them.
+- Every download, upload and change stands in **History**.
+
+## 7. Devices: who is connected
+Page **Devices**, for the owner:
+- Every device that used Home AI: name, address, when, how many AI requests, tokens, website and drive use, and which user or key.
+- **Block:** it is out at once. **Rights:** give it a name, and switch website, AI and drives on or off, or drives to only read.
+- **New devices wait until I allow them:** then nobody new gets in without you.
+- **Look for devices** shows who else is in your Wi-Fi. Home AI cannot throw anybody out of the Wi-Fi, only your router can.
+
+Lost phone: **My account**, sign that device out, block it under Devices, and delete its keys.
+
+## 8. Move it to the second laptop
 1. Here: icon beside the clock, **Quit**.
 2. Copy the whole folder `home-ai`, for example to `C:\HomeAI`. Copy the model folder too, or download the model there again.
 3. There: install Ollama. Nothing else, Node.js is already inside.
@@ -122,7 +146,7 @@ Later, to a real server: see `server-plan/plan2-server.md`.
 
 ---
 
-## 7. If something does not work
+## 9. If something does not work
 
 | What you see | What to do |
 |---|---|
@@ -139,14 +163,14 @@ Later, to a real server: see `server-plan/plan2-server.md`.
 
 ---
 
-## 8. Safety
+## 10. Safety
 - It uses plain http in your Wi-Fi. Use a password that you use nowhere else.
 - Never open port 8787 in your router to the internet.
 - Models marked **Home, private** stay on this laptop. Models marked **Internet** send the text to OpenRouter.
 - Passwords and keys are saved only as a code that cannot be turned back. The folder `data` still belongs only to you.
 - A copy of the data is made each day in `backups`, the last seven stay.
 
-## 9. Folders
+## 11. Folders
 
 | Folder | What is in it |
 |---|---|

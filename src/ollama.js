@@ -90,6 +90,14 @@ export function pc() {
 }
 /** Good ones for tools and talk, by size. need: graphics memory to run fast, with room for the talk. */
 export const ADVICE = [['qwen3.5:2b', 2.7, 4], ['qwen3:4b-instruct', 2.5, 5], ['qwen3.5:4b', 3.3, 6], ['qwen3:8b', 5.2, 8], ['qwen3.5:9b', 6.6, 8], ['gemma4:12b', 8, 12], ['gpt-oss:20b', 14, 16], ['qwen3-coder:30b', 19, 24]].map(([name, gb, need]) => ({ name, gb, need }));
+/** The folder window of Windows itself. It opens on this laptop, so only for somebody who sits here. null: he closed it. */
+let picking = null;
+export function pick(root, start, what) {
+  if (picking) throw new No(409, 'The folder window is open already. Look behind the browser.');
+  const exe = path.join(root, 'runtime', 'pick.exe'); if (process.platform !== 'win32' || !fs.existsSync(exe)) return Promise.resolve({ none: true });
+  let at = String(start ?? ''); while (at && !fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
+  return new Promise((ok) => { picking = execFile(exe, [], { timeout: 600_000, encoding: 'utf8', env: { ...process.env, PICK_START: at, PICK_WHAT: what === 'exe' ? 'exe' : 'folder', PICK_TITLE: what === 'exe' ? 'Where is ollama.exe?' : 'Where are the models?' } }, (e, out) => { picking = null; ok(out ? { path: out } : e && e.code !== 2 && !e.killed ? { none: true } : { path: null }); }); });
+}
 /** Folders of this PC, for choosing one on the website. */
 export function folders(at) {
   if (!at) { if (process.platform !== 'win32') at = '/'; else return { at: '', up: null, list: [...'CDEFGHIJKLMNOPQRSTUVWXYZAB'].map((l) => l + ':\\').filter((d) => fs.existsSync(d)).map((d) => ({ name: d, path: d, free: freeDisk(d) })) }; }

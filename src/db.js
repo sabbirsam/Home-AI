@@ -15,16 +15,19 @@ CREATE TABLE IF NOT EXISTS models(name TEXT PRIMARY KEY, provider TEXT NOT NULL 
 CREATE TABLE IF NOT EXISTS requests(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, user INTEGER NOT NULL, key TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, tin INTEGER NOT NULL, tout INTEGER NOT NULL, about INTEGER NOT NULL, ms INTEGER NOT NULL, result TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS days(day TEXT NOT NULL, user INTEGER NOT NULL, key TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL, net INTEGER NOT NULL, n INTEGER NOT NULL, tin INTEGER NOT NULL, tout INTEGER NOT NULL, PRIMARY KEY(day, user, key, provider, model));
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, ip TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL DEFAULT '', first INTEGER NOT NULL, seen INTEGER NOT NULL, state TEXT NOT NULL, rights TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS devuse(day TEXT NOT NULL, dev TEXT NOT NULL, what TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, tokens INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(day, dev, what, who));
 CREATE INDEX IF NOT EXISTS days_key ON days(key, day);
 CREATE INDEX IF NOT EXISTS days_user ON days(user, day);`;
 
-export const START = { signup: true, keysEach: 20, limits: { minute: 20, day: 500, tokensDay: 200000, tokensMonth: null, netDay: 20, once: 2 }, window: 16384, keep: '30m', think: false, ollamaExe: '', ollamaModels: '', hosts: [], address: '' };
+export const START = { signup: true, keysEach: 20, limits: { minute: 20, day: 500, tokensDay: 200000, tokensMonth: null, netDay: 20, once: 2 }, window: 16384, keep: '30m', think: false, ollamaExe: '', ollamaModels: '', hosts: [], address: '', newDevices: 'allow' };
 
 export class Db {
   constructor(dir) {
     this.dir = dir; fs.mkdirSync(dir, { recursive: true });
     this.d = new DatabaseSync(path.join(dir, 'home-ai.db'));
     this.d.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); this.d.exec(TABLES);
+    if (!this.d.prepare('PRAGMA table_info(sessions)').all().some((c) => c.name === 'drives')) this.d.exec('ALTER TABLE sessions ADD COLUMN drives INTEGER NOT NULL DEFAULT 0');
     this.cache = new Map();
     if (!this.meta('server')) this.put('server', rand(9));
     const p = this.d.prepare('INSERT OR IGNORE INTO providers(id,name,kind,url,state,free) VALUES(?,?,?,?,?,1)');
@@ -57,7 +60,7 @@ export class Db {
     return { day: z(d.n), tokensDay: z(d.t), netDay: z(d.net), tokensMonth: z(m.t), month: z(m.n) };
   }
   /** Old single requests go, the sums of each day stay. */
-  tidy() { this.run('DELETE FROM requests WHERE at<?', Date.now() - 90 * 864e5); this.run('DELETE FROM sessions WHERE until<?', Date.now()); this.run('DELETE FROM links WHERE until<?', Date.now()); this.run('DELETE FROM history WHERE at<?', Date.now() - 365 * 864e5); }
+  tidy() { this.run('DELETE FROM devuse WHERE at<?', Date.now() - 90 * 864e5); this.run('DELETE FROM requests WHERE at<?', Date.now() - 90 * 864e5); this.run('DELETE FROM sessions WHERE until<?', Date.now()); this.run('DELETE FROM links WHERE until<?', Date.now()); this.run('DELETE FROM history WHERE at<?', Date.now() - 365 * 864e5); }
   /** A whole copy each day, the last seven stay. */
   backup(dir) {
     fs.mkdirSync(dir, { recursive: true });

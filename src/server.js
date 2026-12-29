@@ -6,6 +6,8 @@ import crypto from 'node:crypto';
 import { Accounts, Brake } from './auth.js';
 import { api } from './api.js';
 import { Db } from './db.js';
+import { Devices } from './devices.js';
+import { Files } from './files.js';
 import { Keys } from './keys.js';
 import { Ollama } from './ollama.js';
 import { Providers } from './providers.js';
@@ -18,15 +20,18 @@ const read = (req, most) => new Promise((ok, no) => { let n = 0, big = false; co
 
 /** o: root (the folder of everything), data, port, host, net (for tests), proxy (behind Caddy). */
 export async function start(o) {
-  const db = new Db(o.data), secrets = new Secrets(o.data), app = { db, secrets, port: o.port, version: '1.0.0', https: !!o.proxy, backups: path.join(o.root, 'backups') };
+  const db = new Db(o.data), secrets = new Secrets(o.data), app = { db, secrets, port: o.port, version: '1.0.0', root: path.resolve(import.meta.dirname, '..'), https: !!o.proxy, backups: path.join(o.root, 'backups') };
   app.accounts = new Accounts(db); app.keys = new Keys(db);
   app.ollama = o.ollama ?? new Ollama({ root: o.root, pid: path.join(o.data, 'ollama.pid'), settings: () => db.settings, port: o.ollamaPort, off: o.noOllama });
   app.providers = new Providers(db, app.ollama, secrets, o.net); app.proxy = new Proxy({ db, ollama: app.ollama, providers: app.providers, secrets, net: o.net, quiet: o.quiet });
+  app.devices = new Devices({ db, ...o.devices });
+  app.files = new Files({ db, own: [path.resolve(o.data), path.join(path.resolve(o.root), 'backups')], off: o.proxy ? 'This is not possible on a server on the internet.' : '', ...o.files });
   if (!secrets.has('openrouter')) db.run("UPDATE providers SET state='off' WHERE id='openrouter'");
   const brake = new Brake(), live = new Map(); // answers that run now, by key
   app.end = (key) => { for (const x of live.get(key) ?? []) x.res.destroy(); };
   app.endUser = (id) => { for (const s of live.values()) for (const x of s) if (x.user === id) x.res.destroy(); };
-  const track = (key, user, res) => { const s = live.get(key) ?? new Set(), x = { user, res }; live.set(key, s); s.add(x); return () => { s.delete(x); if (!s.size) live.delete(key); }; };
+  app.endDevice = (id) => { for (const s of live.values()) for (const x of s) if (x.dev === id) x.res.destroy(); };
+  const track = (key, user, res, dev) => { const s = live.get(key) ?? new Set(), x = { user, res, dev }; live.set(key, s); s.add(x); return () => { s.delete(x); if (!s.size) live.delete(key); }; };
   const routes = api(app), web = path.join(import.meta.dirname, '..', 'web'), files = new Map();
   for (const f of fs.existsSync(web) ? fs.readdirSync(web) : []) if (TYPES[path.extname(f)]) files.set('/' + f, path.join(web, f));
   /** Another site cannot reach us under its own name (DNS rebinding). */
@@ -36,7 +41,7 @@ export async function start(o) {
   async function apps(c) { // for apps, with a key
     const { req, res, url, ip } = c, p = url.pathname, style = p.startsWith('/v1/messages') ? 'anthropic' : 'openai';
     try {
-      brake.check(`key ${ip}`);
+      const dev = await app.devices.allow(c, 'ai'); brake.check(`key ${ip}`);
       const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1], given = bearer ?? req.headers['x-api-key']; let k;
       if (!given) throw new No(401, 'A key is needed. Make one on the website of Home AI.');
       try { k = app.keys.find(given); } catch (e) { brake.wrong(`key ${ip}`); throw e; }
@@ -49,28 +54,30 @@ export async function start(o) {
       if (req.method !== 'POST' || !['/v1/chat/completions', '/v1/messages'].includes(p)) throw new No(404, 'Home AI does not know this address.');
       let body; try { body = JSON.parse((await read(req, BIG)).toString()); } catch (e) { throw e instanceof No ? e : new No(400, 'This is not valid JSON.'); }
       if (!body || typeof body !== 'object' || !Array.isArray(body.messages)) throw new No(400, 'The field “messages” is missing.');
-      const m = app.providers.find(body.model, user, k), done = app.keys.allow(k, user, !m.home), off = track(k.id, k.user, res);
-      try { await app.proxy.run({ req, res, style, body, m, user, key: k.id }); } finally { off(); done(); }
+      const m = app.providers.find(body.model, user, k), done = app.keys.allow(k, user, !m.home), off = track(k.id, k.user, res, dev.id);
+      try { await app.proxy.run({ req, res, style, body, m, user, key: k.id, done: (t) => app.devices.note(dev, 'ai', `key ${k.name} (${k.uname})`, t) }); } finally { off(); done(); }
     } catch (e) { if (!(e instanceof No)) app.fail(e); send(res, e instanceof No ? (e.status === 499 ? 400 : e.status) : 500, fault(style, e), e.wait ? { 'retry-after': String(e.wait) } : {}); }
   }
   async function site(c) { // for the website, signed in
     const { req, res, url } = c; c.token = /(?:^|;\s*)hai=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1] ?? ''; c.user = app.accounts.who(c.token);
+    const raw = url.pathname === '/api/files/put';
     try {
-      const r = routes.find((x) => x.how === req.method && x.re.test(url.pathname)), chat = req.method === 'POST' && url.pathname === '/api/chat';
-      if (req.method !== 'GET') { const from = req.headers.origin; if (req.headers['x-home-ai'] !== '1' || (from && new URL(from).host !== req.headers.host)) throw new No(403, 'This did not come from the website of Home AI.'); c.body = JSON.parse((await read(req, chat ? BIG : 200_000)).toString() || '{}') ?? {}; if (typeof c.body !== 'object') throw new No(400, 'This is not valid.'); }
+      const dev = await app.devices.allow(c, 'site'), r = routes.find((x) => x.how === req.method && x.re.test(url.pathname)), chat = req.method === 'POST' && url.pathname === '/api/chat';
+      if (c.user && r && r.where !== '/api/pull') app.devices.note(dev, 'site', c.user.name);
+      if (req.method !== 'GET') { const from = req.headers.origin; if (req.headers['x-home-ai'] !== '1' || (from && new URL(from).host !== req.headers.host)) throw new No(403, 'This did not come from the website of Home AI.'); c.body = raw ? {} : JSON.parse((await read(req, chat ? BIG : 200_000)).toString() || '{}') ?? {}; if (typeof c.body !== 'object') throw new No(400, 'This is not valid.'); }
       if (!r && !chat) throw new No(404, 'This page does not exist.');
       if (chat || r.who !== 'all') { if (!c.user) throw new No(401, 'Please sign in.'); }
-      if (chat) { if (!Array.isArray(c.body.messages)) throw new No(400, 'Write something first.'); const m = app.providers.find(c.body.model, c.user, null), done = app.keys.allow(null, c.user, !m.home), off = track('chat', c.user.id, res); try { return await app.proxy.run({ req, res, style: 'openai', body: { messages: c.body.messages, stream: true, stream_options: { include_usage: true } }, m, user: c.user, key: 'chat' }); } finally { off(); done(); } }
+      if (chat) { await app.devices.allow(c, 'ai'); if (!Array.isArray(c.body.messages)) throw new No(400, 'Write something first.'); const m = app.providers.find(c.body.model, c.user, null), done = app.keys.allow(null, c.user, !m.home), off = track('chat', c.user.id, res, dev.id); try { return await app.proxy.run({ req, res, style: 'openai', body: { messages: c.body.messages, stream: true, stream_options: { include_usage: true } }, m, user: c.user, key: 'chat', done: (t) => app.devices.note(dev, 'ai', c.user.name, t) }); } finally { off(); done(); } }
       c.at = Object.fromEntries(Object.entries(r.re.exec(url.pathname).groups ?? {}).map(([k, v]) => [k, decodeURIComponent(v)]));
       const out = await r.f(c); if (!res.headersSent) send(res, 200, out);
-    } catch (e) { const no = e instanceof No ? e : e instanceof SyntaxError || e instanceof URIError ? new No(400, 'This is not valid.') : null; if (!no) app.fail(e); send(res, no?.status === 499 ? 400 : no?.status ?? 500, { error: no?.message ?? 'Something went wrong in Home AI.' }); }
+    } catch (e) { const no = e instanceof No ? e : e instanceof SyntaxError || e instanceof URIError ? new No(400, 'This is not valid.') : null; if (!no) app.fail(e); if (raw && !req.readableEnded) { res.setHeader('connection', 'close'); req.resume(); } send(res, no?.status === 499 ? 400 : no?.status ?? 500, { error: no?.message ?? 'Something went wrong in Home AI.', ...(no?.code === 'device' ? { device: true } : {}) }); }
   }
   app.fail = (e) => { try { const d = path.join(o.root, 'logs'); fs.mkdirSync(d, { recursive: true }); const f = path.join(d, 'errors.log'); if (fs.existsSync(f) && fs.statSync(f).size > 2e6) fs.renameSync(f, f + '.old'); fs.appendFileSync(f, `${new Date().toISOString()} ${e?.stack ?? e}\n`); } catch { /* no place to write */ } if (o.loud) console.error(e); };
 
   const server = http.createServer((req, res) => {
     let url; try { url = new URL(req.url, 'http://x'); } catch { res.writeHead(400); return res.end(); }
-    let ip = req.socket.remoteAddress ?? ''; const sent = req.headers['x-forwarded-for']; if (o.proxy && loopback(ip) && sent) ip = String(sent).split(',').pop().trim();
-    const c = { req, res, url, ip, local: here(req.socket.remoteAddress) && !sent };
+    let ip = o.devices?.ip?.(req) ?? req.socket.remoteAddress ?? ''; const sent = req.headers['x-forwarded-for']; if (o.proxy && loopback(ip) && sent) ip = String(sent).split(',').pop().trim();
+    const c = { req, res, url, ip, local: here(ip) && !sent };
     res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'no-referrer');
     if (url.pathname === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
     if (!known(req.headers.host)) { res.writeHead(421, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Home AI does not answer under this name. Use its number, or add the name in the settings.'); }
@@ -81,7 +88,7 @@ export async function start(o) {
     if (url.pathname.startsWith('/api/')) return void site(c);
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
     const f = files.get(url.pathname === '/' ? '/index.html' : url.pathname); if (!f) { res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('Not found'); }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'cache-control': 'no-cache', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }); fs.createReadStream(f).pipe(res);
+    res.writeHead(200, { 'content-type': TYPES[path.extname(f)], 'cache-control': 'no-cache', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; media-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }); fs.createReadStream(f).pipe(res);
   });
   server.requestTimeout = 0; server.headersTimeout = 20_000; server.keepAliveTimeout = 10_000;
   await new Promise((ok, no) => { server.once('error', no); server.listen(o.port, o.host ?? '0.0.0.0', ok); }); app.port = server.address().port;

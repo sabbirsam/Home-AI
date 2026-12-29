@@ -2,9 +2,10 @@ import { S, btn, el, field, get, newPass, passBox, post, toast } from './ui.js';
 import * as P from './pages.js';
 import * as O from './owner.js';
 import { chat } from './chat.js';
+import { devices, drives } from './drives.js';
 const root = document.querySelector('#app'), brand = () => el('div', { cls: 'brand' }, el('img', { src: '/icon.svg', alt: '' }), 'Home AI');
 const PAGES = { home: ['Home', P.home], chat: ['Chat', chat], keys: ['Keys', P.keys], connect: ['Connect', P.connect], usage: ['My usage', P.usage], account: ['My account', P.account] };
-const OWN = { users: ['Users', O.users], allkeys: ['All keys', O.allkeys], allusage: ['All usage', (a, g) => P.usage(a, g, true)], models: ['Models', O.models], providers: ['Providers', O.providers], history: ['History', O.history], settings: ['Settings', O.settings] };
+const OWN = { drives: ['Drives', drives], devices: ['Devices', devices], users: ['Users', O.users], allkeys: ['All keys', O.allkeys], allusage: ['All usage', (a, g) => P.usage(a, g, true)], models: ['Models', O.models], providers: ['Providers', O.providers], history: ['History', O.history], settings: ['Settings', O.settings] };
 let leave = null, turn = 0;
 function gate(kind, token) {
   const name = el('input', { autocomplete: 'username', required: true, maxLength: 30, autocapitalize: 'none' }), yes = el('button', { cls: 'main' }), box = kind === 'in' ? passBox({ autocomplete: 'current-password' }) : newPass('Password', (ok) => { yes.disabled = !ok; }), pass = box.input, stay = el('input', { type: 'checkbox', checked: true }), no = el('p', { cls: 'note bad', hidden: true, role: 'alert' }), f = el('form');

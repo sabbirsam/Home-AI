@@ -3,12 +3,13 @@ import { qr } from './qr.js';
 const go = (p) => { location.hash = p; };
 
 export async function home(at) {
-  const h = await get('/api/home'), owner = S.me.user.role === 'owner';
-  at.append(head(`Hello, ${S.me.user.name}`, h.running ? 'The AI on this server is ready.' : 'The AI at home does not run now.', btn('New key', () => newKey(() => go('keys')), 'main'), btn('Chat', () => go('chat'))),
+  const [h, ml] = await Promise.all([get('/api/home'), get('/api/models')]), owner = S.me.user.role === 'owner';
+  at.append(head(`Hello, ${S.me.user.name}`, h.running ? 'The AI on this server is ready.' : 'The AI at home does not run now.', btn('New key', () => newKey(() => go('keys')), 'main'), btn('Chat', () => go('chat')), owner && btn('Drives', () => go('drives'))),
     el('div', { cls: 'stack' },
       owner && h.waits ? el('div', { cls: 'note warn row' }, el('span', { textContent: h.waits === 1 ? 'One new account waits for you.' : `${h.waits} new accounts wait for you.` }), btn('Look', () => go('users'))) : null,
       !h.running && (!owner || h.sources.some((s) => s.home && s.on)) ? el('div', { cls: 'note bad row' }, el('span', { textContent: h.why || 'Ollama is not running.' }), owner && btn('Open settings', () => go('settings'))) : null,
       el('div', { cls: 'grid tiles' }, card(null, meter('Requests today', h.use.day, h.limits.day)), card(null, meter('Tokens today', h.use.tokensDay, h.limits.tokensDay)), card(null, meter('To the internet today', h.use.netDay, h.limits.netDay)), card(null, el('div', { cls: 'soft', textContent: 'My keys' }), el('div', { cls: 'num', textContent: num(h.keys) }), el('a', { cls: 'small', href: '#keys', textContent: 'See them' }))),
+      card('Models you can use', ml.models.length ? modelList(ml.models) : el('p', { cls: 'soft', textContent: owner ? 'None yet. Choose the model folder under Settings, or switch on OpenRouter under Providers.' : 'None yet. Ask the owner.' })),
       owner && card('Where answers come from', el('div', { cls: 'list' }, h.sources.map((s) => el('div', { cls: 'item' }, el('div', { cls: 'row' }, el('strong', { textContent: s.name }), place(s.home)), s.on ? tag('On', 'good') : tag('Off')))), el('p', {}, el('br'), el('a', { href: '#providers', textContent: 'Switch them on or off' }))),
       card('Model in memory', h.loaded.length ? h.loaded.map((m) => el('p', {}, el('span', { cls: 'mono', textContent: m.name }), ` ${m.gpu}% on the graphics card`)) : el('p', { cls: 'soft', textContent: h.running ? 'None. The first question loads one, that takes a moment.' : 'None.' }))));
 }
@@ -28,15 +29,17 @@ export function keyRow(k, again, owner = false) {
     btn('Change', () => { const n = el('input', { value: k.name, maxLength: 40 }), l = limitsForm(k.limits), e = el('input', { type: 'date', value: k.ends ? new Date(k.ends).toISOString().slice(0, 10) : '' }); return form(`Change “${k.name}”`, [field('Name', n), l, field('Ends on', e, 'Empty: it does not end.')], () => save({ name: n.value, limits: l.read(), ends: e.value })); }),
     btn('Delete', async () => { if (await sure(`Delete “${k.name}”?`, 'Apps with this key stop at once. This cannot be taken back.', 'Delete')) { await del(`/api/keys/${k.id}`); again(); } }, 'bad')));
 }
-export async function newKey(then) {
-  const [m] = await Promise.all([get('/api/models')]), n = el('input', { maxLength: 40, placeholder: 'For example: Speakle', required: true }), prov = [...new Map(m.models.map((x) => [x.provider, x.from]))], what = pick([['', 'All models'], ...prov.map(([id, t]) => [`p ${id}`, `Only ${t}`]), ['m', 'Only models I choose']], ''), box = el('div', { cls: 'picks', hidden: true }), l = limitsForm({}), e = el('input', { type: 'date' });
-  const cs = m.models.map((x) => { const c = check(el('span', {}, el('span', { cls: 'mono', textContent: x.id }), ' ', place(x.home)), false); c.id2 = x.id; return c; }); box.append(...cs); what.onchange = () => { box.hidden = what.value !== 'm'; };
+export async function newKey(then, only) {
+  const [m] = await Promise.all([get('/api/models')]), n = el('input', { maxLength: 40, placeholder: 'For example: Speakle', required: true }), prov = [...new Map(m.models.map((x) => [x.provider, x.from]))], what = pick([['', 'All models'], ...prov.map(([id, t]) => [`p ${id}`, `Only ${t}`]), ['m', 'Only models I choose']], only ? 'm' : ''), box = el('div', { cls: 'picks', hidden: !only }), l = limitsForm({}), e = el('input', { type: 'date' });
+  const cs = m.models.map((x) => { const c = check(el('span', {}, el('span', { cls: 'mono', textContent: x.id }), ' ', tag(x.from), ' ', place(x.home)), only === x.id); c.id2 = x.id; return c; }); box.append(...cs); what.onchange = () => { box.hidden = what.value !== 'm'; };
   const r = await form('New key', [field('Name', n), field('What it may use', what), box, el('details', {}, el('summary', { textContent: 'Own limits and an end date' }), el('div', { cls: 'stack' }, l, field('Ends on', e, 'Empty: it does not end.')))], () => { const ch = cs.filter((c) => c.box.checked).map((c) => c.id2); if (what.value === 'm' && !ch.length) throw new Error('Choose at least one model.'); return post('/api/keys', { name: n.value, limits: l.read(), ends: e.value || null, ...(what.value === 'm' ? { models: ch } : what.value ? { providers: [what.value.slice(2)] } : {}) }); }, 'Make the key');
   if (!r?.key) return;
   await dialog((close) => el('div', { cls: 'stack' }, el('h2', { textContent: 'Your key is ready' }), el('div', {}, el('strong', { textContent: 'URL' }), copyBox(r.url)), el('div', {}, el('strong', { textContent: 'Key' }), copyBox(r.key)), el('p', { cls: 'note warn', textContent: 'You cannot see this key again. If you lose it, make a new one.' }), el('div', { cls: 'end' }, btn('Copy both', () => copy(`URL: ${r.url}\nKey: ${r.key}`), 'main'), btn('Done', () => close()))));
   then?.();
 }
 
+/** Every model with its provider: talk to it, or make a key for it. */
+export const modelList = (m) => el('div', { cls: 'list' }, m.map((x) => el('div', { cls: 'item' }, el('div', {}, el('div', { cls: 'mono', textContent: x.id }), el('div', { cls: 'row small' }, tag(x.from), place(x.home), x.tools === false && tag('talks only', 'warn'))), el('div', { cls: 'row' }, btn('Chat', () => { localStorage.setItem(`model ${S.me.user.id}`, x.id); go('chat'); }), btn('Make a key', () => newKey(null, x.id), 'main')))));
 export async function connect(at) {
   const m = (await get('/api/models')).models, { site, url } = S.me, name = m[0]?.id ?? 'local/MODEL', code = qr(site);
   const pic = code && svg('svg', { class: 'qr', viewBox: `0 0 ${code.length + 8} ${code.length + 8}`, role: 'img', 'aria-label': `QR code for ${site}` }, svg('path', { fill: '#000', 'shape-rendering': 'crispEdges', d: code.flatMap((r, y) => r.map((b, x) => (b ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('') }));
@@ -46,7 +49,7 @@ export async function connect(at) {
     card('Phone or another laptop', el('div', { cls: 'stack' }, el('p', { textContent: 'In the same Wi-Fi, open this address or scan the code, and sign in.' }), copyBox(site), pic)),
     card('Other apps', el('div', { cls: 'stack' }, el('p', { textContent: 'Choose “OpenAI compatible”, or “custom address”.' }), copyBox(url), el('p', { textContent: 'A model name, for example:' }), copyBox(name))),
     card('VS Code with Claude Code', el('div', { cls: 'stack' }, el('p', { textContent: 'For one project only: save this as .claude/settings.local.json in that project and put your key in. Keep the file out of git. Without the file, Claude is as before.' }), copyBox(env), el('p', { cls: 'hint', textContent: 'It needs a big memory window and sends many requests. Small models are weak at it.' }))),
-    card('Models you can use', m.length ? el('div', { cls: 'list' }, m.map((x) => el('div', { cls: 'item' }, el('div', {}, el('span', { cls: 'mono', textContent: x.id }), ' ', place(x.home), ' ', x.tools === false && tag('talks only', 'warn')), btn('Copy', () => copy(x.id))))) : el('p', { cls: 'soft', textContent: 'No model yet. The owner adds them.' }))));
+    card('Models you can use', m.length ? modelList(m) : el('p', { cls: 'soft', textContent: 'No model yet. The owner adds them.' }))));
 }
 
 const WORD = { days: 'Day', keys: 'Key', models: 'Model', users: 'User', providers: 'Provider' };
