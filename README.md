@@ -153,6 +153,7 @@ Quit Home AI first, then copy the folder.
 | You see | Do this |
 |---|---|
 | Answers are very slow | **Status** says why. Mostly the driver of the graphics card is missing or old |
+| An older NVIDIA card (MX150, GTX 9xx, GTX 10xx) is not used | These cards need the newest driver that begins with 582, not the newest of all. NVIDIA ended them with driver 590 |
 | "The model could not start on the graphics card" | The model is too big, or another program uses the card |
 | The first answer takes minutes | The model is being read from a slow disk. USB 2 needs over 3 minutes for 6 GB |
 | Phones cannot open it | Icon beside the clock, **Let phones and other laptops in** |

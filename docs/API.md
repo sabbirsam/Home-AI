@@ -17,6 +17,8 @@ When another model had to answer, its name stands in the header `x-home-ai-model
 
 Errors are `{"error":{"message":"…","type":"…","code":"…"}}`: 401 unknown key, 403 not allowed, 404 no such model, 429 limit reached (see `retry-after`), 503 the model cannot run now.
 
+The model name `default` (or no name) means the start model: the own choice of the person the key belongs to, else the one the owner set for everybody.
+
 ## Status of the laptop
 
 Only for keys of the owner. Switch it on: **Keys, Change, This laptop**.

@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS devuse(day TEXT NOT NULL, dev TEXT NOT NULL, what TEX
 CREATE INDEX IF NOT EXISTS days_key ON days(key, day);
 CREATE INDEX IF NOT EXISTS days_user ON days(user, day);`;
 
-export const START = { signup: true, keysEach: 20, limits: { minute: 20, day: 500, tokensDay: 200000, tokensMonth: null, netDay: 20, once: 2 }, window: 16384, keep: '30m', think: false, ollamaExe: '', ollamaModels: '', hosts: [], address: '', newDevices: 'allow', switchOn: true, switchTo: [], graphics: 'auto' };
+export const START = { signup: true, keysEach: 20, limits: { minute: 20, day: 500, tokensDay: 200000, tokensMonth: null, netDay: 20, once: 2 }, window: 16384, keep: '30m', think: false, ollamaExe: '', ollamaModels: '', hosts: [], address: '', newDevices: 'allow', switchOn: true, switchTo: [], graphics: 'auto', model: '', hidden: [], strict: { on: false, names: [], services: [], plan: '' } };
 
 export class Db {
   constructor(dir) {
@@ -46,7 +46,9 @@ export class Db {
   put(k, v) { this.run('INSERT INTO meta VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, String(v)); }
   get settings() { const s = json(this.meta('settings') ?? '{}', {}); return { ...START, ...s, limits: { ...START.limits, ...s.limits } }; }
   setting(part) { this.put('settings', JSON.stringify({ ...this.settings, ...part })); }
-  log(who, what, detail = '') { this.run('INSERT INTO history(at,who,what,detail) VALUES(?,?,?,?)', Date.now(), who, what, String(detail).slice(0, 300)); }
+  /** These settings go back to START. */
+  unset(keys) { const s = json(this.meta('settings') ?? '{}', {}); for (const k of keys) delete s[k]; this.put('settings', JSON.stringify(s)); }
+  log(who, what, detail = '') { this.run('INSERT INTO history(at,who,what,detail) VALUES(?,?,?,?)', Date.now(), who, what, String(detail).slice(0, 300)); this.ring?.('log'); }
 
   /** One request that reached a model. Only numbers, never the text. */
   count(r) {
@@ -54,7 +56,7 @@ export class Db {
       this.run('INSERT INTO requests(at,user,key,provider,model,tin,tout,about,ms,result) VALUES(?,?,?,?,?,?,?,?,?,?)', Date.now(), r.user, r.key, r.provider, r.model, r.tin, r.tout, r.about ? 1 : 0, r.ms, r.result);
       this.run('INSERT INTO days VALUES(?,?,?,?,?,?,1,?,?) ON CONFLICT(day,user,key,provider,model) DO UPDATE SET n=n+1, tin=tin+excluded.tin, tout=tout+excluded.tout', day(), r.user, r.key, r.provider, r.model, r.net ? 1 : 0, r.tin, r.tout);
       if (r.key !== 'chat') this.run('UPDATE keys SET used=? WHERE id=?', Date.now(), r.key);
-    });
+    }); this.ring?.('use', r.user);
   }
   /** What a user, or one key, used today and this month. */
   used(what, id) {

@@ -31,7 +31,11 @@ export class Providers {
     for (const o of this.db.all("SELECT * FROM models WHERE state='on' ORDER BY name")) { const m = out.find((x) => x.provider === o.provider && x.model === o.model && !x.own); if (m) out.push({ ...m, id: o.name, own: true, users: json(o.users) }); }
     return { models: out.sort((a, b) => Number(b.home) - Number(a.home) || Number(!!b.own) - Number(!!a.own) || a.id.localeCompare(b.id)), faults };
   }
-  may(m, user, key) { const p = key && json(key.providers), l = key && json(key.models); return (!m.users || user.role === 'owner' || m.users.includes(user.id)) && (!p || p.includes(m.provider)) && (!l || l.includes(m.id)); }
+  /** The model a talk begins with: the own choice of this person, else the one the owner set for everybody, else the first. */
+  start(models, user) { const has = (id) => id && models.some((m) => m.id === id), own = this.db.meta(`model ${user.id}`), all = this.db.settings.model; return { model: has(own) ? own : has(all) ? all : models[0]?.id ?? '', mine: !!has(own), all: has(all) ? all : '' }; }
+  /** For apps that name no model, or “default”. */
+  async startFor(user, key) { const l = (await this.list()).models.filter((m) => this.may(m, user, key)); return this.start(l, user).model; }
+  may(m, user, key) { if (user.role !== 'owner' && m.home && this.db.settings.hidden.includes(m.id)) return false; const p = key && json(key.providers), l = key && json(key.models); return (!m.users || user.role === 'owner' || m.users.includes(user.id)) && (!p || p.includes(m.provider)) && (!l || l.includes(m.id)); }
   /** The model an app asked for. It needs no line to the provider. */
   find(id, user, key) {
     const name = str(id, 250), own = this.db.one("SELECT * FROM models WHERE name=? AND state='on'", name); let p, model, users = null, instructions = '';

@@ -10,9 +10,17 @@ export async function home(at) {
       !h.running && (!owner || h.sources.some((s) => s.home && s.on)) ? el('div', { cls: 'note bad row' }, el('span', { textContent: h.why || 'Ollama is not running.' }), owner && btn('Open settings', () => go('settings'))) : null,
       h.slow ? el('div', { cls: 'note bad row' }, el('span', { textContent: h.slow }), owner && btn('Look at the status', () => go('status'))) : h.loaded.some((m) => m.gpu < 60) && el('p', { cls: 'note warn', textContent: `${h.loaded.find((m) => m.gpu < 60).name} lies only ${h.loaded.find((m) => m.gpu < 60).gpu}% in the graphics card, so it is slow. Take a smaller model, or a smaller “Memory window” under Settings, for example 16,384.` }),
       el('div', { cls: 'grid tiles' }, card(null, meter('Requests today', h.use.day, h.limits.day)), card(null, meter('Tokens today', h.use.tokensDay, h.limits.tokensDay)), card(null, meter('To the internet today', h.use.netDay, h.limits.netDay)), card(null, el('div', { cls: 'soft', textContent: 'My keys' }), el('div', { cls: 'num', textContent: num(h.keys) }), el('a', { cls: 'small', href: '#keys', textContent: 'See them' }))),
+      owner && await recent(),
       card('Models you can use', ml.models.length ? modelList(ml.models) : el('p', { cls: 'soft', textContent: owner ? 'None yet. Choose the model folder under Settings, or switch on OpenRouter under Providers.' : 'None yet. Ask the owner.' })),
       owner && card('Where answers come from', el('div', { cls: 'list' }, h.sources.map((s) => el('div', { cls: 'item' }, el('div', { cls: 'row' }, el('strong', { textContent: s.name }), place(s.home)), s.on ? tag('On', 'good') : tag('Off')))), el('p', {}, el('br'), el('a', { href: '#providers', textContent: 'Switch them on or off' }))),
       card('Model in memory', h.loaded.length ? h.loaded.map((m) => el('p', {}, el('span', { cls: 'mono', textContent: m.name }), ` ${m.gpu}% on the graphics card`)) : el('p', { cls: 'soft', textContent: h.running ? 'None. The first question loads one, that takes a moment.' : 'None.' }))));
+}
+
+/** Who asks which model now, and the last questions. Only names and numbers, never the words. */
+export async function recent() {
+  const r = await get('/api/recent'), ago = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`; };
+  return card('Now and lately', el('div', { cls: 'stack' }, r.now.length ? el('div', { cls: 'list' }, r.now.map((x) => el('div', { cls: 'item' }, el('div', {}, el('div', { cls: 'row' }, el('strong', { textContent: x.user }), el('span', { cls: 'work' }), `is asking ${x.model.replace(/^local\//, '')}`), el('div', { cls: 'small soft', textContent: x.key })), el('span', { cls: 'small', textContent: `for ${ago(x.at)}` })))) : el('p', { cls: 'soft', textContent: 'Nobody asks anything at this moment.' }),
+    r.last.length > 0 && el('details', { open: localStorage.getItem('lately') !== 'shut', ontoggle: (e) => localStorage.setItem('lately', e.target.open ? 'open' : 'shut') }, el('summary', { textContent: 'The last questions' }), tableOf(['When', 'Who', 'With', 'Model', 'Tokens', 'Took'], r.last.slice(0, 12).map((x) => [when(x.at), x.user, x.key, x.model, num(x.tin + x.tout), x.result === 'ok' ? `${(x.ms / 1000).toFixed(1)} s` : tag(x.result, 'warn')])))));
 }
 
 const uses = (k) => (k.models ? `${k.models.length} chosen model${k.models.length > 1 ? 's' : ''}` : k.providers ? k.providers.join(', ') : 'all models');
@@ -41,7 +49,7 @@ export async function newKey(then, only) {
 }
 
 /** Every model with its provider: talk to it, or make a key for it. */
-export const modelList = (m) => el('div', { cls: 'list' }, m.map((x) => el('div', { cls: 'item' }, el('div', {}, el('div', { cls: 'mono', textContent: x.id }), el('div', { cls: 'row small' }, tag(x.from), place(x.home), x.tools === false && tag('talks only', 'warn'))), el('div', { cls: 'row' }, btn('Chat', () => { localStorage.setItem(`model ${S.me.user.id}`, x.id); go('chat'); }), btn('Make a key', () => newKey(null, x.id), 'main')))));
+export const modelList = (m) => el('div', { cls: 'list' }, m.map((x) => el('div', { cls: 'item' }, el('div', {}, el('div', { cls: 'mono', textContent: x.id }), el('div', { cls: 'row small' }, tag(x.from), place(x.home), x.tools === false && tag('talks only', 'warn'))), el('div', { cls: 'row' }, btn('Chat', () => { S.wish = x.id; go('chat'); }), btn('Make a key', () => newKey(null, x.id), 'main')))));
 export async function connect(at) {
   const m = (await get('/api/models')).models, { site, url } = S.me, name = m[0]?.id ?? 'local/MODEL', code = qr(site);
   const pic = code && svg('svg', { class: 'qr', viewBox: `0 0 ${code.length + 8} ${code.length + 8}`, role: 'img', 'aria-label': `QR code for ${site}` }, svg('path', { fill: '#000', 'shape-rendering': 'crispEdges', d: code.flatMap((r, y) => r.map((b, x) => (b ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('') }));

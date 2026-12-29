@@ -28,7 +28,7 @@ export function api(app) {
     if (accounts.empty) throw new No(403, 'The owner has to make their account first, on the laptop Home AI runs on.');
     const inv = c.body.invite ? accounts.look(c.body.invite, 'invite') : null; if (!inv && !db.settings.signup) throw new No(403, 'New accounts need an invitation from the owner.');
     accounts.brake.check(`new ${c.ip}`); const waits = db.one("SELECT count(*) n FROM users WHERE state='wait'").n; if (!inv && waits >= 50) throw new No(429, 'Too many new accounts wait already.');
-    const u = await accounts.add(c.body.name, c.body.pass, 'user', inv ? 'on' : 'wait'); accounts.brake.wrong(`new ${c.ip}`);
+    const u = await accounts.add(c.body.name, c.body.pass, 'user', inv ? 'on' : 'wait'); db.log(c.body.name, inv ? 'New account by invitation' : 'New account asks for approval'); accounts.brake.wrong(`new ${c.ip}`);
     if (inv) { accounts.take(c.body.invite, 'invite'); return enter(c, u, true); } return { ok: true, waits: true };
   }, 'all');
   on('POST', '/api/reset', async (c) => { const l = accounts.look(c.body.token, 'reset'), u = db.one('SELECT * FROM users WHERE id=?', l.user); await accounts.change(u, c.body.pass); accounts.take(c.body.token, 'reset'); return { ok: true, name: u.name }; }, 'all');
@@ -44,9 +44,11 @@ export function api(app) {
   on('POST', '/api/files/bin', async (c) => { const f = await disk(c), id = str(c.body.id, 60); if (c.body.do === 'restore') { const p = await f.restore(id); db.log(c.user.name, 'Taken out of the bin', p + from(c)); return { ok: true, path: p }; } if (c.body.do !== 'forever') throw new No(400, 'This is not possible here.'); const p = await f.forever(id); db.log(c.user.name, 'Deleted for good', p + from(c)); return { ok: true }; });
   on('POST', '/api/files/unlock', async (c) => { MAY(c); await again(c); files.unlock(db, sha(c.token)); return { ok: true }; });
   on('PATCH', '/api/files', async (c) => { OWNER(c); await again(c); if (files.why && c.body.on) throw new No(400, files.why); const s = files.read(c.body); db.setting({ files: s }); if (!s.on) files.lock(db); else files.unlock(db, sha(c.token)); db.log(c.user.name, `Drives of the laptop: ${s.on ? s.mode : 'off'}`, Object.entries(s.drives).map(([k, v]) => `${k}: ${v}`).join(', ')); return { ok: true }; });
-  on('GET', '/api/files/search', async (c) => { const q = c.url.searchParams; return (await disk(c)).search(q.get('at'), str(q.get('q'), 100), q.get('kind')); });
+  on('GET', '/api/files/search', async (c) => { const q = c.url.searchParams;
+    if (q.has('live')) { const f = await disk(c); let l = [], over = false, head = false; const flush = () => { if (!l.length || over) return; if (!head) { head = true; c.res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' }); } c.res.write(JSON.stringify(l) + '\n'); l = []; }, clock = setInterval(flush, 150); c.res.on('close', () => { over = true; }); try { const r = await f.search(q.get('at'), str(q.get('q'), 100), q.get('kind'), (x) => l.push(x), () => over); flush(); if (!over) { if (!head) c.res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' }); c.res.end(JSON.stringify(r) + '\n'); } } finally { clearInterval(clock); } return; }
+    return (await disk(c)).search(q.get('at'), str(q.get('q'), 100), q.get('kind')); });
   on('GET', '/api/files/peek', async (c) => (await disk(c)).peek(c.url.searchParams.get('at')));
-  on('GET', '/api/files/thumb', async (c) => { const b = await (await disk(c)).thumb(c.url.searchParams.get('at'), path.join(db.dir, 'thumbs')); if (!b) throw new No(404, 'There is no preview.'); c.res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': b.length, 'cache-control': 'private, max-age=86400' }); c.res.end(b); });
+  on('GET', '/api/files/thumb', async (c) => { const b = await (await disk(c)).thumb(c.url.searchParams.get('at'), path.join(db.dir, 'thumbs')); if (!b) throw new No(404, 'There is no preview.'); c.res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': b.length, 'cache-control': c.url.searchParams.has('t') ? 'private, max-age=2592000, immutable' : 'private, max-age=86400' }); c.res.end(b); });
   on('GET', '/api/files/list', async (c) => (await disk(c)).list(c.url.searchParams.get('at')));
   on('GET', '/api/files/get', async (c) => { const f = await disk(c), at = c.url.searchParams.get('at'), view = c.url.searchParams.has('view'); if (!c.req.headers.range && !(view && c.url.searchParams.has('quiet'))) db.log(c.user.name, view ? 'File opened' : 'File downloaded', at + from(c)); await f.send(c.req, c.res, at, view); });
   on('PUT', '/api/files/put', async (c) => { const f = await disk(c), q = c.url.searchParams, r = await f.take(c.req, q.get('at'), q.get('name')); db.log(c.user.name, 'File uploaded', r.path + from(c)); return { ok: true, name: r.name, size: r.size }; });
@@ -74,7 +76,9 @@ export function api(app) {
     return { ok: true };
   });
   on('DELETE', '/api/keys/:id', (c) => { const k = mine(c); app.end(k.id); db.run('DELETE FROM keys WHERE id=?', k.id); const n = json(db.meta('gone') ?? '{}', {}); n[k.id] = k.name; db.put('gone', JSON.stringify(n)); db.log(c.user.name, 'Key deleted', `${k.name} (${k.uname})`); return { ok: true }; });
-  on('GET', '/api/models', async (c) => { const l = await providers.list(); return { models: l.models.filter((m) => providers.may(m, c.user, null)).map(({ users, ...m }) => m), faults: l.faults }; });
+  on('GET', '/api/models', async (c) => { const l = await providers.list(), models = l.models.filter((m) => providers.may(m, c.user, null)).map(({ users, ...m }) => m); return { models, faults: l.faults, start: providers.start(models, c.user) }; });
+  on('POST', '/api/account/model', (c) => { const m = str(c.body.model, 250); if (m) { providers.find(m, c.user, null); db.put(`model ${c.user.id}`, m); } else db.run('DELETE FROM meta WHERE k=?', `model ${c.user.id}`); return { ok: true }; });
+  on('GET', '/api/news', (c) => { const off = app.track('news', c.user.id, c.res, c.dev.id); c.res.on('close', off); app.news.add(c.res, c.user.id, c.user.role === 'owner'); });
 
   const names = () => { const m = json(db.meta('gone') ?? '{}', {}); for (const k of db.all('SELECT id,name FROM keys')) m[k.id] = k.name; m.chat = 'Chat on the website'; return m; };
   const usage = (c) => {
@@ -115,6 +119,12 @@ export function api(app) {
     if ('rights' in b) { const r = rights(b.rights); if (!r.site && c.dev.id === d.id) throw new No(400, 'You are using the website on this device now.'); db.run('UPDATE devices SET rights=? WHERE id=?', JSON.stringify(r), d.id); if (!r.ai) app.endDevice(d.id); db.log(c.user.name, 'Rights of a device changed', `${n}: website ${r.site ? 'yes' : 'no'}, AI ${r.ai ? 'yes' : 'no'}, drives ${r.files}`); }
     return { ok: true };
   });
+  /** Who asks what model now, and the last ones. Only names and numbers: the text is never kept here. */
+  own('GET', '/api/recent', () => { const nm = names(), who = new Map(db.all('SELECT id,name FROM users').map((u) => [u.id, u.name])); return { now: app.running().map((x) => ({ user: who.get(x.user) ?? '', key: nm[x.key] ?? '', model: x.model, at: x.at })), last: db.all('SELECT at,user,key,provider,model,tin,tout,ms,result FROM requests ORDER BY id DESC LIMIT 25').map((r) => ({ ...r, user: who.get(r.user) ?? 'deleted account', key: nm[r.key] ?? 'Deleted key' })) }; });
+  /** The own choices of all people go, so that everybody begins with the model of the owner. */
+  own('POST', '/api/models/reset', (c) => { const n = db.run("DELETE FROM meta WHERE k LIKE 'model %'").changes; db.log(c.user.name, 'Start model set for everybody', db.settings.model); return { n: Number(n) }; });
+  own('GET', '/api/strict', (c) => app.strict.look(c.local));
+  own('POST', '/api/strict', async (c) => { const r = c.body.on === true ? await app.strict.on(c.body, c.local, c.user.name) : await app.strict.off(c.local, c.user.name); return { ...r, ...(await app.strict.look(c.local)) }; });
   own('GET', '/api/history', () => ({ history: db.all('SELECT at,who,what,detail FROM history ORDER BY id DESC LIMIT 500') }));
 
   const provOut = async (p) => { const k = p.kind === 'ollama' ? null : await secrets.load(p.id); return { id: p.id, name: p.name, kind: p.kind, url: p.url, on: p.state === 'on', free: !!p.free, key: k && k !== 'moved' ? k.slice(-4) : null, moved: k === 'moved' }; };
@@ -164,6 +174,7 @@ export function api(app) {
   own('PATCH', '/api/settings', async (c) => {
     const b = c.body, s = {}, was = db.settings;
     if ('signup' in b) s.signup = b.signup === true; if ('newDevices' in b) s.newDevices = b.newDevices === 'ask' ? 'ask' : 'allow'; if ('think' in b) s.think = b.think === true;
+    if ('model' in b) { const m = str(b.model, 250); if (m) providers.find(m, c.user, null); s.model = m; } if (Array.isArray(b.hidden)) s.hidden = [...new Set(b.hidden.map((x) => str(x, 250)).filter((x) => x.startsWith('local/')))].slice(0, 200);
     if ('switchOn' in b) s.switchOn = b.switchOn === true; if (Array.isArray(b.switchTo)) s.switchTo = b.switchTo.map((x) => str(x, 250)).filter(Boolean).slice(0, 100);
     if ('keysEach' in b) s.keysEach = Math.min(1000, Math.max(1, Number(b.keysEach) || 20));
     if ('limits' in b) s.limits = { ...Object.fromEntries(Object.keys(LIMITS).map((k) => [k, null])), ...readLimits(b.limits) };
@@ -176,6 +187,14 @@ export function api(app) {
     db.setting(s); db.log(c.user.name, 'Settings changed', Object.keys(s).join(', '));
     if (['ollamaModels', 'ollamaExe', 'window', 'keep'].some((k) => k in s && s[k] !== was[k])) await ollama.again();
     return { ok: true, why: ollama.why };
+  });
+  /** Back to how Home AI came. The model folder and the program stay with “all”, so nobody loses their models by this. */
+  const GROUPS = { ollama: ['window', 'keep', 'think'], graphics: ['graphics'], accounts: ['signup', 'keysEach'], devices: ['newDevices'], limits: ['limits'], address: ['address'], models: ['model', 'hidden', 'switchOn', 'switchTo'], drives: ['files'], places: ['ollamaModels', 'ollamaExe'] };
+  own('POST', '/api/settings/reset', async (c) => {
+    const g = str(c.body.what, 20), l = g === 'all' ? Object.keys(GROUPS).filter((x) => x !== 'places') : Object.hasOwn(GROUPS, g) ? [g] : null; if (!l) throw new No(400, 'This cannot be set back.'); const was = db.settings, notes = [];
+    if (ollama.pull && !ollama.pull.done && l.some((x) => ['ollama', 'graphics', 'places'].includes(x))) throw new No(409, 'A model is being downloaded. Wait, or stop it first.');
+    if (g === 'all' && was.strict.on) notes.push(...(await app.strict.off(c.local, c.user.name)).notes); db.unset(l.flatMap((x) => GROUPS[x])); if (l.includes('drives')) files.lock(db); db.log(c.user.name, 'Settings back to default', g === 'all' ? 'everything' : g);
+    const now = db.settings; if (['ollamaModels', 'ollamaExe', 'window', 'keep', 'graphics'].some((k) => now[k] !== was[k])) await ollama.again(); return { ok: true, why: ollama.why, notes };
   });
   own('POST', '/api/ollama/again', async () => { await ollama.again(); return { ok: !ollama.why, why: ollama.why }; });
   app.chats.routes({ on, disk, app }); app.plugins.routes({ on, again });

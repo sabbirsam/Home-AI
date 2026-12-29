@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pieces } from './library.js';
+import { nvidiaWhy, partFor } from './nvidia.js';
 import { MODES } from './system.js';
 import { No } from './util.js';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -30,7 +31,7 @@ export class Ollama {
     this.orphan();
     if (await this.alive()) { this.why = `Another program uses port ${this.port}.`; return; }
     try { fs.mkdirSync(this.folder, { recursive: true }); } catch { this.why = `The model folder ${this.folder} cannot be opened. Is the drive connected? You can choose another folder under Settings, Ollama.`; return; }
-    const s = this.o.settings(), c = (this.child = spawn(exe, ['serve'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${this.port}`, OLLAMA_MODELS: this.folder, OLLAMA_CONTEXT_LENGTH: String(s.window), OLLAMA_KEEP_ALIVE: s.keep, OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NOPRUNE: '1', OLLAMA_NO_CLOUD: '1', LLAMA_ARG_CACHE_RAM: String(memo()), ...(MODES[s.graphics]?.env ?? {}) } }));
+    const s = this.o.settings(), c = (this.child = spawn(exe, ['serve'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${this.port}`, OLLAMA_MODELS: this.folder, OLLAMA_CONTEXT_LENGTH: String(s.window), OLLAMA_KEEP_ALIVE: s.keep, OLLAMA_NUM_PARALLEL: '1', OLLAMA_MAX_LOADED_MODELS: '1', OLLAMA_NOPRUNE: '1', OLLAMA_NO_CLOUD: '1', LLAMA_ARG_CACHE_RAM: String(memo()), ...(MODES[s.graphics]?.env ?? {}), ...(s.graphics === 'nvidia' ? { OLLAMA_LLM_LIBRARY: partFor((await cards())?.find((x) => /nvidia/i.test(x.name))?.name) } : {}) } }));
     this.device = null; c.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-20_000); this.device = best([...this.tail.matchAll(/msg="inference compute"[^\n]*\n/g)].map((x) => readDevice(x[0]))) ?? this.device; });
     c.on('error', (e) => { this.why = `Ollama did not start: ${e.message}`; });
     c.on('exit', () => { if (this.child !== c) return; this.child = null; if (!this.stopped) { this.why = 'Ollama ended. It is started again.'; setTimeout(() => { if (!this.stopped) this.start(); }, 5000).unref(); } });
@@ -106,19 +107,21 @@ export const best = (l) => l.filter((x) => x.lib).sort((a, b) => Number(b.card) 
 let seenCards = null, asking = null;
 export const cardsNow = () => { if (!seenCards) cards(); return seenCards; };
 export function cards() {
-  if (seenCards || process.platform !== 'win32') return Promise.resolve(seenCards); return (asking ??= new Promise((ok) => { execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; @(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,Status) | ConvertTo-Json -Compress"], { windowsHide: true, encoding: 'utf8', timeout: 60_000 }, (e, out) => { try { seenCards = [JSON.parse(out)].flat().map((x) => ({ name: x.Name ?? '', driver: x.DriverVersion ?? '', ok: x.Status === 'OK' })); } catch { /* asked again the next time */ } asking = null; ok(seenCards); }); }));
+  if (seenCards || process.platform !== 'win32') return Promise.resolve(seenCards); return (asking ??= new Promise((ok) => { execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "[Console]::OutputEncoding=[Text.Encoding]::UTF8; @(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,Status,ConfigManagerErrorCode) | ConvertTo-Json -Compress"], { windowsHide: true, encoding: 'utf8', timeout: 60_000 }, (e, out) => { try { seenCards = [JSON.parse(out)].flat().map((x) => ({ name: x.Name ?? '', driver: x.DriverVersion ?? '', ok: x.Status === 'OK' && !x.ConfigManagerErrorCode, code: x.ConfigManagerErrorCode ?? 0 })); } catch { /* asked again the next time */ } asking = null; ok(seenCards); }); }));
 }
 /** Why a model runs on the processor, in plain words. '' when all is well. */
-export function slowWhy({ device, exe, gpu, all }) {
+export function slowWhy({ device, exe, gpu, all, said }) {
   if (!device || device.card) return ''; const nv = (all ?? []).filter((x) => /nvidia|geforce|rtx|gtx/i.test(x.name)), lib = exe && path.join(path.dirname(exe), 'lib', 'ollama'), has = lib && fs.existsSync(lib) && fs.readdirSync(lib).some((n) => /^(cuda|rocm|vulkan)/.test(n)), begin = 'Ollama does not use a graphics card, so every answer is very slow.';
   if (!has) return `${begin} The folder “lib” of Ollama is missing or not whole beside ${exe}. Copy the whole Ollama folder again, or install Ollama from ollama.com/download.`;
-  if (nv.length && !gpu) return `${begin} Windows shows ${nv[0].name}, but its NVIDIA driver does not answer. Install the newest driver from nvidia.com/drivers and restart the laptop.`; if (nv.length) return `${begin} ${nv[0].name} is there with driver ${nv[0].driver}. Install the newest driver from nvidia.com/drivers, restart the laptop, and plug in the charger.`;
+  if (nv.length) return `${begin} ${nvidiaWhy(nv[0], gpu, said)}`;
   if (!all) return `${begin} Windows has not said yet which cards there are.`;
   return `${begin} Windows shows ${all.map((x) => x.name).join(', ') || 'no graphics card'}. ${all.length ? 'If this laptop has an NVIDIA card, its driver is missing: get it from nvidia.com/drivers.' : ''}`;
 }
+/** The tool of the NVIDIA driver. Older drivers keep it in their own folder. */
+export const SMI = process.platform !== 'win32' ? 'nvidia-smi' : [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'nvidia-smi.exe'), path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'NVIDIA Corporation', 'NVSMI', 'nvidia-smi.exe')].find((f) => fs.existsSync(f)) ?? 'nvidia-smi';
 /** What this laptop can carry. */
 export function pc() {
-  let gpu = null; try { const [name, mb] = execFileSync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], { windowsHide: true, encoding: 'utf8', timeout: 5000 }).trim().split('\n')[0].split(',').map((x) => x.trim()); gpu = { name, gb: Math.round(Number(mb) / 1024) }; } catch { /* no NVIDIA card */ }
+  let gpu = null; try { const [name, mb] = execFileSync(SMI, ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], { windowsHide: true, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n')[0].split(',').map((x) => x.trim()); gpu = { name, gb: Math.round(Number(mb) / 1024) }; } catch { /* no NVIDIA card */ }
   return { name: os.hostname(), cpu: os.cpus()[0]?.model.trim() ?? '', ram: Math.round(os.totalmem() / 1e9), gpu };
 }
 /** Good ones for tools and talk, by size. need: graphics memory to run fast, with room for the talk. */

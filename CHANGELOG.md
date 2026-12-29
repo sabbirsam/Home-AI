@@ -2,6 +2,22 @@
 
 Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.2.0, 29 December 2026
+
+### New
+- **Start model for everybody** (Models): the owner chooses the model new chats begin with. Everybody can take another one, and that is remembered for them on all their devices. Apps get it with the model name `default`. Models at home can be hidden from users.
+- **Strict mode** (Status): closes the programs you tick, lets some services of Windows rest and runs at full power, so that the laptop works only for Home AI. Can be taken back.
+- **Live pages:** Home, Users, Keys, Usage, Devices and History change by themselves. One quiet connection for each page on screen, no asking again and again.
+- **Now and lately** (Home, for the owner): who asks which model now, and the last questions, as names and numbers. The words are never kept there.
+- **Back to default** for each group of settings, and for everything.
+
+### Better
+- **Drives** are new: a colour for each kind of file, filters, three looks, finds appear while it still searches, folders open at once, three previews are made at a time. The viewer has zoom, turn, slide show, full screen and a strip of pictures. Videos have speed, 10 seconds back and forth, a small window, and go on where you stopped.
+
+### Repaired
+- The advice for older NVIDIA cards (Maxwell, Pascal, Volta, for example MX150 or GTX 1050) was wrong. NVIDIA ended them with driver 590, so they need the newest 582 driver. The status now says so, and names switched off cards, cards that wait for a restart, and too old drivers.
+- “Force NVIDIA” took a part of Ollama that does not know these cards.
+
 ## 1.1.1, 29 December 2026
 
 ### Repaired

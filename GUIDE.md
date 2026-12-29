@@ -144,6 +144,12 @@ Choose "OpenAI compatible". URL: `http://ADDRESS:8787/v1`, your key, and a model
 - Each user has own connectors. The owner can share one: three dots, Tools and rights, "For all users". They then work in your account.
 - **Speakle:** Keys, Change, "May use my connectors". Speakle then takes them over by itself.
 
+## 6e. Strict mode, start model, back to default
+
+- **Start model:** Models, “Start model”. Choose it and press “Use for everybody”. “Also for those who chose another” forgets the own choices once.
+- **Strict mode:** Status, “Strict mode”. Take the tick away from everything that should stay open. Programs with a window are only asked to close. The services of Windows can only be stopped on the laptop itself, because Windows asks there. After each start of Home AI the ticked programs are closed once more, one minute later. “Switch off” brings power and services back.
+- **Back to default:** beside “Save” under Settings, Models and Status, and “Everything back to default” at the top of Settings. The model folder has its own button, so you do not lose your models by accident.
+
 ## 6d. Status: how the laptop is doing
 - **Status** shows memory, processor, graphics card, temperature and the loaded model, and says in plain words what is wrong.
 - **Use of the graphics card:** "By itself" is right for almost everybody. "Force NVIDIA" puts the whole model on the card or fails. "Vulkan" is another way when the NVIDIA way does not work, and for AMD and Intel. No switch replaces a missing driver.
@@ -165,7 +171,7 @@ Lost phone: **My account**, sign that device out, block it under Devices, and de
    - `home-ai` (1.1 GB, with the voice), for example to `C:\HomeAI`
    - `Ollama` (2.3 GB, the program), for example to `C:\Ollama` or `D:\Ollama`
    - `ollama-models` (the models), to any drive with room
-3. Nothing has to be installed. Only the newest driver of the graphics card should be there.
+3. Nothing has to be installed. Only a fitting driver of the graphics card should be there (older NVIDIA cards: see chapter 9).
 4. Double-click **Home AI.exe** and say yes to both questions.
 5. **Settings, Ollama:** choose the model folder there. The program is found by itself when its folder is called `Ollama` and lies directly on a drive; else press Choose program.
 6. **Providers:** enter the OpenRouter key again. It was locked for the old laptop. The same goes for connectors: under **Plugins** sign in again.
@@ -186,7 +192,7 @@ Later, to a real server: see `server-plan/plan2-server.md`.
 | Phone cannot open the page | Same Wi-Fi, not the guest Wi-Fi? Menu: **Let phones and other laptops in**. In the router, "AP isolation" must be off |
 | It worked yesterday | The address changed. Menu: **Copy the address for phones** |
 | "Ollama is not installed yet" | Install it, or **Settings, Choose program** |
-| Every answer takes very long | Page **Home** says why. Mostly the graphics card is not used: install the newest NVIDIA driver, restart, plug in the charger. `home-ai.cmd doctor` shows the card and its driver |
+| Every answer takes very long | Page **Home** says why. Mostly the graphics card is not used: install the NVIDIA driver that Home names (older cards need 582, not the newest), restart, plug in the charger. `home-ai.cmd doctor` shows the card and its driver |
 | "The model folder cannot be opened" | Is the drive connected? |
 | Very slow | Take a smaller model, or a smaller memory window under **Settings** |
 | It forgets the beginning | A bigger memory window, 16,384 or more |
@@ -196,6 +202,10 @@ Later, to a real server: see `server-plan/plan2-server.md`.
 | Something else | `home-ai.cmd doctor` shows what is missing. Errors are in `logs` |
 
 ---
+
+### An older NVIDIA card is not used (MX150, GTX 9xx, GTX 10xx)
+
+NVIDIA ended these cards with driver 590. The newest driver does not work for them. Get the newest one that begins with **582** from nvidia.com/drivers (for the MX150: GeForce, GeForce MX100 Series (Notebooks), MX150), choose “Custom” and “Clean installation”, and restart. The MX150 has 2 GB, so only small models get faster.
 
 ## 10. Safety
 - It uses plain http in your Wi-Fi. Use a password that you use nowhere else.

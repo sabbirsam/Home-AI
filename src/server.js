@@ -16,6 +16,8 @@ import { Providers } from './providers.js';
 import { fault, Proxy } from './proxy.js';
 import { Secrets } from './secrets.js';
 import { System } from './system.js';
+import { News } from './news.js';
+import { Strict } from './strict.js';
 import { No, addresses, here, loopback, sha, str } from './util.js';
 import { Voice } from './voice.js';
 
@@ -24,18 +26,21 @@ const read = (req, most) => new Promise((ok, no) => { let n = 0, big = false; co
 
 /** o: root (the folder of everything), data, port, host, net (for tests), proxy (behind Caddy). */
 export async function start(o) {
-  const db = new Db(o.data), secrets = new Secrets(o.data), app = { db, secrets, port: o.port, version: '1.1.1', root: path.resolve(import.meta.dirname, '..'), https: !!o.proxy, backups: path.join(o.root, 'backups') };
+  const db = new Db(o.data), secrets = new Secrets(o.data), app = { db, secrets, port: o.port, version: '1.2.0', root: path.resolve(import.meta.dirname, '..'), https: !!o.proxy, backups: path.join(o.root, 'backups') };
   app.accounts = new Accounts(db); app.keys = new Keys(db);
   app.ollama = o.ollama ?? new Ollama({ root: o.root, pid: path.join(o.data, 'ollama.pid'), settings: () => db.settings, port: o.ollamaPort, off: o.noOllama });
   app.net = o.net; app.providers = new Providers(db, app.ollama, secrets, o.net); app.proxy = new Proxy({ db, ollama: app.ollama, providers: app.providers, secrets, net: o.net, quiet: o.quiet });
   app.devices = new Devices({ db, ...o.devices });
   app.thumbs = new Thumbs(app.root); app.files = new Files({ db, thumbs: app.thumbs, own: [path.resolve(o.data), path.join(path.resolve(o.root), 'backups')], off: o.proxy ? 'This is not possible on a server on the internet.' : '', ...o.files });
   if (!secrets.has('openrouter')) db.run("UPDATE providers SET state='off' WHERE id='openrouter'");
+  const news = (app.news = new News()); db.ring = (what, user) => news.ring(what, user);
   const brake = new Brake(), live = new Map(); // answers that run now, by key
   app.end = (key) => { for (const x of live.get(key) ?? []) x.res.destroy(); };
   app.endUser = (id) => { for (const s of live.values()) for (const x of s) if (x.user === id) x.res.destroy(); };
   app.endDevice = (id) => { for (const s of live.values()) for (const x of s) if (x.dev === id) x.res.destroy(); };
-  const track = (key, user, res, dev) => { const s = live.get(key) ?? new Set(), x = { user, res, dev }; live.set(key, s); s.add(x); return () => { s.delete(x); if (!s.size) live.delete(key); }; };
+  const track = (key, user, res, dev, model = '') => { const s = live.get(key) ?? new Set(), x = { user, res, dev, model, at: Date.now() }; live.set(key, s); s.add(x); if (model) news.ring('now'); return () => { s.delete(x); if (!s.size) live.delete(key); if (model) news.ring('now'); }; };
+  app.running = () => [...live].flatMap(([key, s]) => [...s].filter((x) => x.model).map((x) => ({ key, user: x.user, model: x.model, at: x.at })));
+  app.strict = new Strict({ db, root: app.root, ollama: () => app.ollama.exe, ...o.strict });
   app.system = new System(app); app.track = track; app.webNet = o.webNet; app.plugins = new Plugins({ db, secrets, root: app.root, net: o.webNet }); app.plugins.ready().catch((e) => app.fail(e)); app.voice = o.voice ?? new Voice(app.root); app.chats = new Chats(app, o.data);
   const routes = api(app), web = path.join(import.meta.dirname, '..', 'web'), files = new Map();
   for (const f of fs.existsSync(web) ? fs.readdirSync(web) : []) if (TYPES[path.extname(f)]) files.set('/' + f, path.join(web, f));
@@ -68,7 +73,7 @@ export async function start(o) {
       if (req.method !== 'POST' || !['/v1/chat/completions', '/v1/messages'].includes(p)) throw new No(404, 'Home AI does not know this address.');
       let body; try { body = JSON.parse((await read(req, BIG)).toString()); } catch (e) { throw e instanceof No ? e : new No(400, 'This is not valid JSON.'); }
       if (!body || typeof body !== 'object' || !Array.isArray(body.messages)) throw new No(400, 'The field “messages” is missing.');
-      const { m, done, from } = await app.proxy.enter(app.keys, k, user, app.providers.find(body.model, user, k), body, style), off = track(k.id, k.user, res, dev.id); if (from) res.setHeader('x-home-ai-model', encodeURIComponent(m.id));
+      const { m, done, from } = await app.proxy.enter(app.keys, k, user, app.providers.find(['', 'default'].includes(str(body.model)) ? await app.providers.startFor(user, k) : body.model, user, k), body, style), off = track(k.id, k.user, res, dev.id, m.id); if (from) res.setHeader('x-home-ai-model', encodeURIComponent(m.id));
       try { await app.proxy.run({ req, res, style, body, m, user, key: k.id, k, done: (t) => app.devices.note(dev, 'ai', `key ${k.name} (${k.uname})`, t) }); } finally { off(); done(); }
     } catch (e) { if (!(e instanceof No)) app.fail(e); send(res, e instanceof No ? (e.status === 499 ? 400 : e.status) : 500, fault(style, e), e.wait ? { 'retry-after': String(e.wait) } : {}); }
   }
@@ -77,7 +82,7 @@ export async function start(o) {
     const raw = req.method === 'PUT';
     try {
       const dev = await app.devices.allow(c, 'site'), r = routes.find((x) => x.how === req.method && x.re.test(url.pathname));
-      if (c.user && r && r.where !== '/api/pull' && !r.where.endsWith('/live')) app.devices.note(dev, 'site', c.user.name);
+      if (c.user && r && r.where !== '/api/pull' && r.where !== '/api/news' && !r.where.endsWith('/live')) app.devices.note(dev, 'site', c.user.name);
       if (req.method !== 'GET') { const from = req.headers.origin; if (req.headers['x-home-ai'] !== '1' || (from && new URL(from).host !== req.headers.host)) throw new No(403, 'This did not come from the website of Home AI.'); c.body = raw ? {} : JSON.parse((await read(req, /^\/api\/(chats|skills)/.test(url.pathname) ? BIG : 200_000)).toString() || '{}') ?? {}; if (typeof c.body !== 'object') throw new No(400, 'This is not valid.'); }
       if (!r) throw new No(404, 'This page does not exist.');
       if (r.who !== 'all') { if (!c.user) throw new No(401, 'Please sign in.'); }
@@ -106,7 +111,8 @@ export async function start(o) {
   server.requestTimeout = 0; server.headersTimeout = 20_000; server.keepAliveTimeout = 10_000;
   await new Promise((ok, no) => { server.once('error', no); server.listen(o.port, o.host ?? '0.0.0.0', ok); }); app.port = server.address().port;
   const tidy = () => { try { db.tidy(); app.plugins.sweep(); app.files.tidy().catch(app.fail); db.backup(app.backups); } catch (e) { app.fail(e); } }; if (!o.quietly) tidy(); const clock = setInterval(tidy, 6 * 36e5); clock.unref();
+  if (!o.quietly) app.strict.begin();
   const begun = app.ollama.start?.(); begun?.catch?.(app.fail);
-  app.close = async () => { clearInterval(clock); app.plugins.close(); app.voice.stop(); app.thumbs.stop(); app.system.close(); for (const j of app.chats.jobs.values()) j.stop(); await app.ollama.stop?.(); server.closeAllConnections(); await new Promise((r) => server.close(r)); db.close(); };
+  app.close = async () => { clearInterval(clock); news.close(); app.strict.close(); app.plugins.close(); app.voice.stop(); app.thumbs.stop(); app.system.close(); for (const j of app.chats.jobs.values()) j.stop(); await app.ollama.stop?.(); server.closeAllConnections(); await new Promise((r) => server.close(r)); db.close(); };
   return app;
 }

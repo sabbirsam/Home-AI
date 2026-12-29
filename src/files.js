@@ -92,11 +92,14 @@ export class Files {
     if (!s.size) { await h.close(); return void res.end(); }
     await pipeline(h.createReadStream({ start: from, end: to }), res).catch(() => {});
   }
+  /** hit gets each find at once, so the first ones stand on the page while it still looks. gone() says that nobody waits any more. */
   /** Names in a folder and all folders in it, the newest folders level by level. kind: image, video, audio, doc. */
-  async search(raw, words, kind) {
+  async search(raw, words, kind, hit, gone) {
     const s = String(words ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean), K = { image: /\.(png|jpe?g|gif|webp|bmp|heic|svg|avif)$/i, video: /\.(mp4|webm|mov|mkv|avi|m4v|wmv)$/i, audio: /\.(mp3|wav|ogg|m4a|flac|aac|opus|wma)$/i, doc: /\.(pdf|docx?|xlsx?|pptx?|txt|md|csv)$/i }[kind]; if (!s.length && !K) throw new No(400, 'Write what you look for.');
     const start = raw ? [await this.at(raw)] : this.who && this.who.folders.length ? [...(await this.shares()).map((x) => x.path), ...(await this.drives()).filter((d) => d.right !== 'off').map((d) => d.id + ':\\')] : (await this.drives()).filter((d) => d.right !== 'off').map((d) => d.id + ':\\'), out = [], end = Date.now() + 12_000, dk = await this.disks(); let line = start, all = true;
-    while (line.length && all) { const next = []; for (let i = 0; i < line.length && all; i += 24) await Promise.all(line.slice(i, i + 24).map(async (d) => { let l; try { l = await fsp.readdir(d, { withFileTypes: true }); } catch { return; } for (const f of l) { if (out.length >= 400 || Date.now() > end) { all = false; return; } if (f.isSymbolicLink() || /^(\$|System Volume Information$|Recovery$)/i.test(f.name)) continue; const p = w.join(d, f.name), n = f.name.toLowerCase(); if (this.ours(p)) continue; if (f.isDirectory()) { if (!/^[a-z]:\\(windows|programdata)$/i.test(p) && !/^(node_modules|\.git)$/i.test(f.name)) next.push(p); } if (K && (f.isDirectory() || !K.test(n))) continue; if (s.every((x) => n.includes(x))) out.push({ p, dir: f.isDirectory() }); } })); line = next; }
+    const full = async ({ p, dir }) => { const st = await fsp.stat(p).catch(() => null); return { path: p, name: w.basename(p), in: w.dirname(p), dir, size: st?.isFile() ? st.size : null, at: st ? Math.round(st.mtimeMs) : null, view: this.look(p) !== null, right: this.right(dk.find((x) => x.id === p[0].toUpperCase()) ?? {}, p) }; }, told = [];
+    while (line.length && all && !gone?.()) { const next = []; for (let i = 0; i < line.length && all; i += 24) await Promise.all(line.slice(i, i + 24).map(async (d) => { let l; try { l = await fsp.readdir(d, { withFileTypes: true }); } catch { return; } for (const f of l) { if (out.length >= 400 || Date.now() > end) { all = false; return; } if (f.isSymbolicLink() || /^(\$|System Volume Information$|Recovery$)/i.test(f.name)) continue; const p = w.join(d, f.name), n = f.name.toLowerCase(); if (this.ours(p)) continue; if (f.isDirectory()) { if (!/^[a-z]:\\(windows|programdata)$/i.test(p) && !/^(node_modules|\.git)$/i.test(f.name)) next.push(p); } if (K && (f.isDirectory() || !K.test(n))) continue; if (s.every((x) => n.includes(x))) { const o = { p, dir: f.isDirectory() }; out.push(o); if (hit) told.push(full(o).then((x) => { if (x.right !== 'off') hit(x); })); } } })); line = next; }
+    if (hit) { await Promise.all(told); return { more: !all }; }
     const l = await Promise.all(out.map(async ({ p, dir }) => { const st = await fsp.stat(p).catch(() => null); return { path: p, name: w.basename(p), in: w.dirname(p), dir, size: st?.isFile() ? st.size : null, at: st ? Math.round(st.mtimeMs) : null, view: this.look(p) !== null, right: this.right(dk.find((x) => x.id === p[0].toUpperCase()) ?? {}, p) }; })); return { list: l.filter((x) => x.right !== 'off'), more: !all };
   }
   /** What is inside a zip, or the words of a Word, Excel or PowerPoint file. */
@@ -151,9 +154,15 @@ export class Files {
 }
 
 /** Asks Windows for preview pictures, one after the other, in a program that ends when nobody looks any more. */
-export class Thumbs {
+class Thumb1 {
   constructor(root) { this.exe = path.join(root, 'runtime', 'thumb.exe'); this.wait = new Map(); this.n = 0; this.rest = ''; }
   start() { if (this.p) return this.p; const p = (this.p = spawn(this.exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })), end = () => { if (this.p === p) this.p = null; for (const f of this.wait.values()) f(null); this.wait.clear(); this.rest = ''; }; p.on('error', end); p.on('exit', end); p.stdin.on('error', () => {}); p.stdout.setEncoding('utf8').on('data', (d) => { const l = (this.rest + d).split('\n'); this.rest = l.pop(); for (const x of l) { const [id, b] = x.trim().split('\t'); this.wait.get(id)?.(b ? Buffer.from(b, 'base64') : null); this.wait.delete(id); } }); return p; }
   make(file) { if (process.platform !== 'win32' || !fs.existsSync(this.exe) || /[\r\n\t]/.test(file)) return Promise.resolve(null); clearTimeout(this.clock); return new Promise((ok) => { const id = String(++this.n), t = setTimeout(() => { this.wait.delete(id); this.p?.kill(); ok(null); }, 25_000); this.wait.set(id, (b) => { clearTimeout(t); clearTimeout(this.clock); this.clock = setTimeout(() => this.stop(), 120_000); this.clock.unref(); ok(b); }); this.start().stdin.write(`${id}\t256\t${file}\n`); }); }
   stop() { clearTimeout(this.clock); this.p?.kill(); }
+}
+/** Three of them side by side, so a folder full of photos is there quickly. Each ends by itself after two quiet minutes. */
+export class Thumbs {
+  constructor(root) { this.all = [new Thumb1(root), new Thumb1(root), new Thumb1(root)]; this.doing = new Map(); }
+  make(file) { const had = this.doing.get(file); if (had) return had; const t = this.all.reduce((a, b) => (b.wait.size < a.wait.size ? b : a)), p = t.make(file).finally(() => this.doing.delete(file)); this.doing.set(file, p); return p; }
+  stop() { for (const t of this.all) t.stop(); }
 }

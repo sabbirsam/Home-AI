@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cards, freeDisk, pc, slowWhy } from './ollama.js';
+import { cards, freeDisk, pc, SMI, slowWhy } from './ollama.js';
 import { No } from './util.js';
 const run = (exe, args, ms = 6000) => new Promise((ok) => { execFile(exe, args, { windowsHide: true, timeout: ms, encoding: 'utf8', maxBuffer: 4e6 }, (e, out) => ok(e ? null : out)); });
 /** How Ollama is told to use the graphics card. Tried with Ollama 0.40 on an NVIDIA card with an AMD chip beside it. */
@@ -18,6 +18,8 @@ const n = (x) => { const v = Number(x); return Number.isFinite(v) ? v : null; };
 export const readSmi = (t) => String(t ?? '').trim().split(/\r?\n/).filter(Boolean).map((l) => l.split(',').map((x) => x.trim())).filter((x) => x.length >= 7).map(([name, driver, used, total, busy, temp, watt]) => ({ name, driver, used: n(used) * 1048576, total: n(total) * 1048576, busy: n(busy), temp: n(temp), watt: n(watt) }));
 export const readTasks = (t) => { const out = {}; for (const m of String(t ?? '').matchAll(/^"([^"]+)","(\d+)","[^"]*","\d+","([\d.,\s\u00a0]+) ?[KК]/gm)) { const k = m[1].toLowerCase(); (out[k] ??= []).push({ pid: Number(m[2]), bytes: Number(m[3].replace(/\D/g, '')) * 1024 }); } return out; };
 
+/** The driver's tool, and its own words when it fails. */
+const smiNow = () => new Promise((ok) => { execFile(SMI, ['--query-gpu=name,driver_version,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 6000, encoding: 'utf8' }, (e, out, err) => ok(e ? { out: null, said: e.code === 'ENOENT' ? 'its tool nvidia-smi is not installed' : String(out || err || '').trim().split(/\r?\n/)[0].slice(0, 160) } : { out, said: '' })); });
 export class System {
   constructor(app) { this.app = app; this.cpu = this.times(); this.busy = 0; this.last = null; this.clock = setInterval(() => { const now = this.times(), all = now.all - this.cpu.all; if (all > 0) this.busy = Math.round(100 * (1 - (now.idle - this.cpu.idle) / all)); this.cpu = now; }, 2000); this.clock.unref(); }
   times() { let all = 0, idle = 0; for (const c of os.cpus()) { for (const v of Object.values(c.times)) all += v; idle += c.times.idle; } return { all, idle }; }
@@ -25,12 +27,12 @@ export class System {
   /** Asked at most once in 1.5 seconds, however many look. */
   now() { if (!this.last || Date.now() - this.last.at > 1500) this.last = { at: Date.now(), value: this.read() }; return this.last.value; }
   async read() {
-    const { ollama, db } = this.app, win = process.platform === 'win32', [smi, tasks, ps, alive] = await Promise.all([run('nvidia-smi', ['--query-gpu=name,driver_version,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw', '--format=csv,noheader,nounits']), win ? run('tasklist', ['/FO', 'CSV', '/NH']) : null, ollama.loaded(), ollama.alive()]), t = readTasks(tasks), sum = (k) => (t[k] ?? []).reduce((a, x) => a + x.bytes, 0), nvidia = readSmi(smi); const all = await Promise.race([cards(), new Promise((ok) => setTimeout(() => ok(null), 4000))]);
-    const s = db.settings, device = ollama.device ?? null, why = slowWhy({ device, exe: ollama.exe, gpu: nvidia[0] ?? null, all }), faults = [];
+    const { ollama, db } = this.app, win = process.platform === 'win32', [smi, tasks, ps, alive] = await Promise.all([smiNow(), win ? run('tasklist', ['/FO', 'CSV', '/NH']) : null, ollama.loaded(), ollama.alive()]), t = readTasks(tasks), sum = (k) => (t[k] ?? []).reduce((a, x) => a + x.bytes, 0), nvidia = readSmi(smi.out); const all = await Promise.race([cards(), new Promise((ok) => setTimeout(() => ok(null), 4000))]);
+    const s = db.settings, device = ollama.device ?? null, why = slowWhy({ device, exe: ollama.exe, gpu: nvidia[0] ?? null, all, said: smi.said }), faults = [];
     if (!alive) faults.push(ollama.why || 'Ollama is not running.'); if (why && s.graphics !== 'cpu') faults.push(why); if (s.graphics === 'cpu') faults.push('Graphics is set to “Processor only”, so answers are very slow.');
     for (const m of ps) if (device?.card && m.gpu < 60) faults.push(`${m.name} lies only ${m.gpu}% on the graphics card, so it is slow. Take a smaller model, or a smaller “Memory window” (now ${s.window.toLocaleString('en-US')}).`);
     const free = freeDisk(ollama.folder); if (os.freemem() < 1.2e9) faults.push(`Only ${(os.freemem() / 1e9).toFixed(1)} GB memory is free. Close other programs.`); if (free !== null && free < 5e9) faults.push(`The drive of the models has only ${(free / 1e9).toFixed(1)} GB free.`); if (this.speed && this.speed.write < 8) faults.push(`The last speed test of ${this.speed.model} was slow: it writes ${this.speed.write} tokens a second.`);
-    return { at: Date.now(), version: this.app.version, laptop: { name: os.hostname(), system: `${os.type() === 'Windows_NT' ? 'Windows' : os.type()} ${os.release()}`, up: Math.round(os.uptime()), cpu: os.cpus()[0]?.model.trim() ?? '', cores: os.cpus().length, busy: this.busy, ram: os.totalmem(), ramUsed: os.totalmem() - os.freemem() }, disk: { folder: ollama.folder, free }, graphics: { mode: s.graphics ?? 'auto', uses: device, nvidia, cards: all ?? [], asked: all !== null }, ollama: { running: alive, exe: ollama.exe, why: ollama.why, window: s.window, keep: s.keep }, models: ps, memory: { homeAi: process.memoryUsage().rss, ollama: sum('ollama.exe'), model: sum('llama-server.exe') }, speed: this.speed ?? null, faults };
+    return { at: Date.now(), version: this.app.version, laptop: { name: os.hostname(), system: `${os.type() === 'Windows_NT' ? 'Windows' : os.type()} ${os.release()}`, up: Math.round(os.uptime()), cpu: os.cpus()[0]?.model.trim() ?? '', cores: os.cpus().length, busy: this.busy, ram: os.totalmem(), ramUsed: os.totalmem() - os.freemem() }, disk: { folder: ollama.folder, free }, graphics: { mode: s.graphics ?? 'auto', uses: device, nvidia, cards: all ?? [], asked: all !== null, said: smi.said }, ollama: { running: alive, exe: ollama.exe, why: ollama.why, window: s.window, keep: s.keep }, models: ps, memory: { homeAi: process.memoryUsage().rss, ollama: sum('ollama.exe'), model: sum('llama-server.exe') }, speed: this.speed ?? null, faults };
   }
   /** A real question, measured by Ollama itself: how fast it reads and how fast it writes. */
   async test(model, user = { id: 0 }) {
