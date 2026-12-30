@@ -2,6 +2,15 @@
 
 Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## 1.3.0, 30 December 2026
+
+### New
+- **Drive rights:** one page with every user and every drive. Give drive E to one person and drive G to another. The page shows what each of them really sees, and a change counts at once.
+- A single pen drive can be given to a user, not only all of them.
+
+### Better
+- Preview pictures kept by a browser are not shown to another account in the same browser.
+
 ## 1.2.1, 30 December 2026
 
 ### Repaired

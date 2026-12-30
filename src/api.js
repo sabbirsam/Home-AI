@@ -48,7 +48,7 @@ export function api(app) {
     if (q.has('live')) { const f = await disk(c); let l = [], over = false, head = false; const flush = () => { if (!l.length || over) return; if (!head) { head = true; c.res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' }); } c.res.write(JSON.stringify(l) + '\n'); l = []; }, clock = setInterval(flush, 150); c.res.on('close', () => { over = true; }); try { const r = await f.search(q.get('at'), str(q.get('q'), 100), q.get('kind'), (x) => l.push(x), () => over); flush(); if (!over) { if (!head) c.res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' }); c.res.end(JSON.stringify(r) + '\n'); } } finally { clearInterval(clock); } return; }
     return (await disk(c)).search(q.get('at'), str(q.get('q'), 100), q.get('kind')); });
   on('GET', '/api/files/peek', async (c) => (await disk(c)).peek(c.url.searchParams.get('at')));
-  on('GET', '/api/files/thumb', async (c) => { const b = await (await disk(c)).thumb(c.url.searchParams.get('at'), path.join(db.dir, 'thumbs')); if (!b) throw new No(404, 'There is no preview.'); c.res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': b.length, 'cache-control': c.url.searchParams.has('t') ? 'private, max-age=2592000, immutable' : 'private, max-age=86400' }); c.res.end(b); });
+  on('GET', '/api/files/thumb', async (c) => { const b = await (await disk(c)).thumb(c.url.searchParams.get('at'), path.join(db.dir, 'thumbs')); if (!b) throw new No(404, 'There is no preview.'); c.res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': b.length, vary: 'Cookie', 'cache-control': c.url.searchParams.has('t') ? 'private, max-age=2592000, immutable' : 'private, max-age=86400' }); c.res.end(b); });
   on('GET', '/api/files/list', async (c) => (await disk(c)).list(c.url.searchParams.get('at')));
   on('GET', '/api/files/get', async (c) => { const f = await disk(c), at = c.url.searchParams.get('at'), view = c.url.searchParams.has('view'); if (!c.req.headers.range && !(view && c.url.searchParams.has('quiet'))) db.log(c.user.name, view ? 'File opened' : 'File downloaded', at + from(c)); await f.send(c.req, c.res, at, view); });
   on('PUT', '/api/files/put', async (c) => { const f = await disk(c), q = c.url.searchParams, r = await f.take(c.req, q.get('at'), q.get('name')); db.log(c.user.name, 'File uploaded', r.path + from(c)); return { ok: true, name: r.name, size: r.size }; });
@@ -110,6 +110,11 @@ export function api(app) {
   own('POST', '/api/users/:id/link', (c) => { const u = user(c), t = accounts.link('reset', u.id); db.log(c.user.name, 'Link for a new password made', u.name); return { link: `${urls().site}/#reset=${t}` }; });
   own('POST', '/api/invite', (c) => { const t = accounts.link('invite'); db.log(c.user.name, 'Invitation made'); return { link: `${urls().site}/#invite=${t}` }; });
   own('GET', '/api/allkeys', () => ({ keys: db.all('SELECT k.*, u.name uname, u.state ustate FROM keys k JOIN users u ON u.id=k.user ORDER BY k.made DESC').map((k) => keyOut(k, true)) }));
+  /** Who may see which drive: every drive with the most that is allowed on it, and for each user what really comes out, reckoned by the same code that guards the files. */
+  own('GET', '/api/access', async () => {
+    const all = files.as('full'), l = await all.drives(), S = files.set;
+    return { on: S.on, why: files.why, drives: l.map((d) => ({ id: d.id, name: d.name, kind: d.kind, size: d.size, free: d.free, most: files.why ? 'off' : files.most(d) })), usb: S.usb, users: await Promise.all(db.all("SELECT * FROM users WHERE role<>'owner' ORDER BY name").map(async (u) => { const x = whoOf(u), f = files.as('full', x); return { id: u.id, name: u.name, state: u.state, files: x, sees: l.map((d) => [d.id, f.right(d)]).filter(([, r]) => r !== 'off').map(([id, right]) => ({ id, right })), shares: await f.shares() }; })) };
+  });
   own('GET', '/api/devices', (c) => app.devices.list(c.url.searchParams.has('names')));
   own('POST', '/api/devices/look', async () => { await app.devices.look(); return app.devices.list(true); });
   own('PATCH', '/api/devices/:id', (c) => {

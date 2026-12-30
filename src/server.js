@@ -26,7 +26,7 @@ const read = (req, most) => new Promise((ok, no) => { let n = 0, big = false; co
 
 /** o: root (the folder of everything), data, port, host, net (for tests), proxy (behind Caddy). */
 export async function start(o) {
-  const db = new Db(o.data), secrets = new Secrets(o.data), app = { db, secrets, port: o.port, version: '1.2.1', root: path.resolve(import.meta.dirname, '..'), https: !!o.proxy, backups: path.join(o.root, 'backups') };
+  const db = new Db(o.data), secrets = new Secrets(o.data), app = { db, secrets, port: o.port, version: '1.3.0', root: path.resolve(import.meta.dirname, '..'), https: !!o.proxy, backups: path.join(o.root, 'backups') };
   app.accounts = new Accounts(db); app.keys = new Keys(db);
   app.ollama = o.ollama ?? new Ollama({ root: o.root, pid: path.join(o.data, 'ollama.pid'), settings: () => db.settings, port: o.ollamaPort, off: o.noOllama });
   app.net = o.net; app.providers = new Providers(db, app.ollama, secrets, o.net); app.proxy = new Proxy({ db, ollama: app.ollama, providers: app.providers, secrets, net: o.net, quiet: o.quiet });

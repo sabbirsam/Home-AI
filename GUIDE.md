@@ -131,6 +131,12 @@ Choose "OpenAI compatible". URL: `http://ADDRESS:8787/v1`, your key, and a model
 - "Only look" is no lock: what a browser shows can always be saved by somebody who knows how.
 - Every download, upload and change stands in **History**.
 
+### One drive for one person, another for somebody else
+
+Open **Drive rights** (for the owner). Every user has a card with all drives. Choose for example "Look and download" at drive E for Ann, and "Read and write" at drive G for Ben. Ann then sees only E and Ben only G; all others see neither. Nobody ever gets more than **Settings, Drives of this laptop** allows. "Only a folder" gives a single folder in place of a whole drive. A right belongs to the letter of the drive.
+
+You as the owner see all drives. To see what Ann sees, sign in with the account of Ann.
+
 ## 6b. Chat, for every user
 - Every user has it, with all models they may use. Chats lie on this laptop, so phone and PC show the same ones. Each gets a title by itself. The three dots: pin, rename, project, archive, delete.
 - **+** adds photos and files, a folder or file of the laptop to work on directly, a skill, connectors, and web search. For all of that choose a model with "uses tools".

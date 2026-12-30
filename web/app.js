@@ -2,16 +2,16 @@ import { S, btn, el, field, get, newPass, passBox, post, toast } from './ui.js';
 import * as P from './pages.js';
 import * as O from './owner.js';
 import { chat } from './chat.js';
-import { devices } from './drives.js';
+import { access, devices } from './drives.js';
 import { drives } from './files.js';
 import { plugins } from './plugins.js';
 import { status } from './status.js';
 const root = document.querySelector('#app'), brand = () => el('div', { cls: 'brand' }, el('img', { src: '/icon.svg', alt: '' }), 'Home AI');
 const PAGES = { home: ['Home', P.home], chat: ['Chat', chat], drives: ['Drives', drives], plugins: ['Plugins', plugins], keys: ['Keys', P.keys], connect: ['Connect', P.connect], usage: ['My usage', P.usage], account: ['My account', P.account] };
-const OWN = { status: ['Status', status], devices: ['Devices', devices], users: ['Users', O.users], allkeys: ['All keys', O.allkeys], allusage: ['All usage', (a, g) => P.usage(a, g, true)], models: ['Models', O.models], providers: ['Providers', O.providers], history: ['History', O.history], settings: ['Settings', O.settings] };
+const OWN = { status: ['Status', status], devices: ['Devices', devices], users: ['Users', O.users], access: ['Drive rights', access], allkeys: ['All keys', O.allkeys], allusage: ['All usage', (a, g) => P.usage(a, g, true)], models: ['Models', O.models], providers: ['Providers', O.providers], history: ['History', O.history], settings: ['Settings', O.settings] };
 let leave = null, turn = 0, page = 'home', line = null, due = null;
 /** Pages that show numbers or lists are drawn again when the server says that something changed. One quiet connection, only while this page is on screen. */
-const FOLLOW = { home: ['use', 'log', 'now'], users: ['use', 'log'], allkeys: ['use', 'log'], keys: ['use', 'log'], usage: ['use'], allusage: ['use'], devices: ['log'], history: ['log'] };
+const FOLLOW = { home: ['use', 'log', 'now'], users: ['use', 'log'], allkeys: ['use', 'log'], keys: ['use', 'log'], usage: ['use'], allusage: ['use'], devices: ['log'], history: ['log'], access: ['log'] };
 const calm = () => { const m = document.querySelector('main'), a = document.activeElement; return !document.querySelector('dialog[open]') && !(m?.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) && !String(getSelection()); };
 async function again() { due = null; if (!calm()) { due = setTimeout(again, 3000); return; } const y = scrollY; await show(true); scrollTo(0, y); }
 function follow() {

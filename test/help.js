@@ -46,5 +46,5 @@ export async function make(more = {}) {
   const ask = async (key, body, p = '/v1/chat/completions', o = {}) => { const r = await fetch(at + p, { method: body ? 'POST' : 'GET', headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...o.headers }, body: body ? JSON.stringify(body) : undefined, signal: o.signal }); const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = t; } return { s: r.status, j, h: r.headers }; };
   const owner = person(); await owner('POST', '/api/setup', { name: 'Sam', pass: 'owner-pass-1' });
   const q = (model = 'local/small:1b', x = {}) => ({ model, messages: [{ role: 'user', content: 'Hi' }], ...x });
-  return { app, at, ol, or, root, person, owner, ask, q, key: async (who = owner, o = {}) => (await who('POST', '/api/keys', { name: 'K', ...o })).j, close: async () => { await app.close(); await ol.close(); fs.rmSync(root, { recursive: true, force: true }); } };
+  return { app, at, ol, or, root, person, owner, ask, q, key: async (who = owner, o = {}) => (await who('POST', '/api/keys', { name: 'K', ...o })).j, close: async () => { await app.close(); await ol.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } };
 }

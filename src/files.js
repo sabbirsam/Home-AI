@@ -36,7 +36,9 @@ export class Files {
     if (key !== k.key) { const j = await disks(); k.list = now.map((l) => { const x = j.find((d) => d.DeviceID === l + ':'); return { id: l, name: x?.VolumeName || '', kind: { 2: 'usb', 4: 'net', 5: 'cd' }[x?.DriveType] ?? 'disk' }; }); k.key = key; }
     return k.list;
   }
-  right(d, p) { const s = this.set; if (!s.on || this.why) return 'off'; const own = least(this.cap, s.mode, d.kind === 'usb' ? s.usb : s.drives[d.id] ?? (d.kind === 'net' ? 'off' : s.mode), d.kind === 'cd' ? 'read' : 'full'); if (!this.who) return own; const x = this.who; return least(own, most((d.kind === 'usb' ? x.usb : x.drives[d.id]) ?? 'off', ...(p ? x.folders.filter((f) => inside(f.path, p)).map((f) => f.right) : []))); }
+  /** The most that anybody may do on this drive: Settings. A pen drive with a right of its own keeps that, all others have the one for pen drives. */
+  most(d) { const s = this.set; return least(s.mode, s.drives[d.id] ?? (d.kind === 'usb' ? s.usb : d.kind === 'net' ? 'off' : s.mode), d.kind === 'cd' ? 'read' : 'full'); }
+  right(d, p) { const s = this.set; if (!s.on || this.why) return 'off'; const own = least(this.cap, this.most(d)); if (!this.who) return own; const x = this.who; return least(own, most(x.drives[d.id] ?? 'off', d.kind === 'usb' ? x.usb : 'off', ...(p ? x.folders.filter((f) => inside(f.path, p)).map((f) => f.right) : []))); }
   /** Folders a user got, with what may be done there now. */
   async shares() { if (!this.who) return []; const l = await this.disks(); return this.who.folders.map((f) => { const d = l.find((x) => x.id === f.path[0].toUpperCase()); return { path: f.path, name: w.basename(f.path) || f.path, right: d ? this.right(d, f.path) : 'off' }; }).filter((f) => f.right !== 'off'); }
   need(have, want) { return RANK[have] >= RANK[want]; }
