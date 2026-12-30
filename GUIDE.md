@@ -8,7 +8,7 @@ Home AI turns one laptop into an AI server for your home. Phones, other laptops,
 1. Double-click **Home AI.exe**.
 2. The website opens by itself: http://localhost:8787
 3. The first time it asks two things:
-   - **May phones and other laptops use it?** Yes, then say yes to Windows. If Windows calls your Wi-Fi "Public", a window asks if it is your own. Type `yes`.
+   - **May phones and other laptops use it?** Yes, then say yes to Windows. If Windows calls your Wi-Fi "Public", the question says so: Yes only if it is your own network. It does not ask when they can come in already.
    - **Start with Windows?** As you like.
 4. Make your account: a name and a password. The first account is the **owner** and can do everything. It can only be made on this laptop.
 
@@ -21,9 +21,15 @@ Home AI turns one laptop into an AI server for your home. Phones, other laptops,
 | Let phones and other laptops in | Asks Windows once for permission |
 | Start with Windows | On or off |
 | Stop / Start | Stops or starts the AI |
-| Quit | Stops everything |
+| Port | Switch to another port, or force close the program that uses the port |
+| Restart | Ends everything and starts it again |
+| Quit | Stops everything, also when something hangs. Press it again to not wait |
 
-If Windows asks whether **Node.js** may use the network, press **Allow** for private networks. That is Home AI.
+**When another program uses port 8787**, a window opens and names that program. Choose one:
+- **Force close it**: that program ends at once, and Home AI starts on the same port. What was not saved there is lost. Parts of Windows cannot be closed this way.
+- **Switch to this port**: both programs run. Home AI keeps the new port, also after a restart. Phones, apps and API keys then need the new address, and Windows asks once more to let phones in.
+
+If Windows asks whether **Node.js** may use the network, press **Allow** for private networks. That is Home AI. Windows asks this only once for each folder, so it is fine when the question does not come: Home AI looks by itself whether others can come in. **(closed now)** in the menu means they cannot.
 
 Windows may say "Windows protected your PC", because the program is not signed. Press **More info**, then **Run anyway**.
 

@@ -150,7 +150,7 @@ Quit Home AI, unpack the new version over the old folder, start it again. `data`
 
 ## Move or copy it to another laptop
 
-Quit Home AI first, then copy the folder.
+Quit Home AI first, on both laptops, then copy the folder. Files of a running Home AI cannot be replaced, and half of the old version would stay. If an older copy still runs from another folder, Home AI tells you and offers to close it.
 - **With `data`**: accounts, chats, keys and settings come along. Keys of services (OpenRouter, connectors) are locked to the old laptop, so enter them again. Choose the model folder again under **Settings, Ollama**.
 - **Without `data`**: it begins fresh, and the first account made there is the owner.
 - **Over an existing Home AI**: leave out `data` and `backups`, or the accounts and keys there are replaced by yours.
@@ -163,7 +163,9 @@ Quit Home AI first, then copy the folder.
 | An older NVIDIA card (MX150, GTX 9xx, GTX 10xx) is not used | These cards need the newest driver that begins with 582, not the newest of all. NVIDIA ended them with driver 590 |
 | "The model could not start on the graphics card" | The model is too big, or another program uses the card |
 | The first answer takes minutes | The model is being read from a slow disk. USB 2 needs over 3 minutes for 6 GB |
+| "Port 8787 is used by another program" | Choose in that window: force close the program, or switch Home AI to another port. Also in the icon beside the clock, **Port** |
 | Phones cannot open it | Icon beside the clock, **Let phones and other laptops in** |
+| It does not start, or the network does not work after copying | Double-click **Reset.exe**. First **Reset network and settings**, which keeps users and chats. If that does not help, **Hard reset** starts from the beginning |
 | Anything else | **Status, Copy for help**, and open an issue. Look over the text first: it holds the names of your laptop and folders |
 
 ## For developers

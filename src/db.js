@@ -26,7 +26,7 @@ export class Db {
   constructor(dir) {
     this.dir = dir; fs.mkdirSync(dir, { recursive: true });
     this.d = new DatabaseSync(path.join(dir, 'home-ai.db'));
-    this.d.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); this.d.exec(TABLES);
+    try { this.d.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;'); this.d.exec(TABLES); } catch (e) { this.d.close(); throw e; } // a broken file is not held open, so it can be put aside
     if (!this.d.prepare('PRAGMA table_info(sessions)').all().some((c) => c.name === 'drives')) this.d.exec('ALTER TABLE sessions ADD COLUMN drives INTEGER NOT NULL DEFAULT 0');
     if (!this.d.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'files')) this.d.exec("ALTER TABLE users ADD COLUMN files TEXT NOT NULL DEFAULT ''");
     if (!this.d.prepare('PRAGMA table_info(keys)').all().some((c) => c.name === 'conns')) this.d.exec('ALTER TABLE keys ADD COLUMN conns INTEGER NOT NULL DEFAULT 0');

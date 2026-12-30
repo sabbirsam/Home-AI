@@ -6,7 +6,18 @@ Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
 ### New
 - **What Home AI is used for** (Settings): AI and drives, only the AI, or only the drives. The part that is off is closed on the server, its pages are gone, and with only the drives Ollama does not run. It comes with both, and nothing is deleted.
+- **When the port is taken**, Home AI names the program that uses it and offers two ways: force close it, or switch Home AI to another port so both run. Both are also in the menu of the icon beside the clock, under **Port**. Without the icon: `home-ai.cmd port 8788`.
+- **Reset.exe**, for when Home AI does not work: **Reset network and settings** keeps users, chats, keys and models. **Hard reset** starts from the beginning, also the users, and moves the old data into `backups`.
+- **Restart** in the menu of the icon.
 - **Stop the model now** (Status): frees the memory and the graphics card until the next question.
+
+### Repaired
+- **After signing in the page loaded again and again without end.** The Home page took its own usage numbers for a sign that the owner had switched the AI or the drives off.
+- A program that used port 8787 only on this laptop itself was not noticed: Home AI ran, but said it did not start.
+- **Two copies of the folder on one laptop:** Home AI took the server of the other folder for its own and could not stop it. Now it names that folder and offers to close it or to use another port. Notes of a running Home AI that came along with a copied folder are ignored.
+- **Phones could not come in and nothing said so.** Windows shows its question about Node.js only once for each folder. Home AI now looks by itself whether Windows lets others in, says when it does not (also when Windows calls the network Public), and opens the way after your yes.
+- When the server cannot start, the window says why, for example a file that was not copied.
+- **Quit** in the menu of the icon always works, also while Home AI starts, hangs or waits for an answer. After 20 seconds it closes everything by force, and a second press does that at once. **Port** is never grey: it interrupts what is going on.
 
 ### Better
 - No more empty holes between cards on Models, Status, Settings, Providers, Connect and All usage. Each column fills by itself, and the long lists of internet models scroll inside their card.
