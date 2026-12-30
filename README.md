@@ -187,3 +187,4 @@ Ideas and repairs are welcome. Please add a test, and use plain words in the int
 [MIT](LICENSE). Parts of others are listed in [NOTICE.md](NOTICE.md). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 Not connected with Ollama, OpenRouter or the services named here.
+# Home-AI
