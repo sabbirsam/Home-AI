@@ -39,6 +39,8 @@ export const tag = (t, c = '') => el('span', { cls: `tag ${c}`, textContent: t }
 export const place = (home) => (home ? tag('Home, private', 'good') : tag('Internet'));
 export const head = (title, text, ...more) => el('div', { cls: 'head' }, el('div', {}, el('h1', { textContent: title }), text && el('p', { textContent: text })), el('div', { cls: 'row' }, more));
 export const card = (title, ...kids) => el('section', { cls: 'card' }, title && el('h2', { textContent: title }), kids);
+/** Two columns that fill by themselves, so a short card leaves no hole beside a tall one. On a phone the second comes below the first. */
+export const cols = (...l) => el('div', { cls: 'cols' }, l.map((k) => k.flat(3).filter(Boolean)).filter((k) => k.length).map((k) => el('div', { cls: 'col' }, k)));
 /** A dialog of our own. `make` gets close(value) and gives the content. */
 export function dialog(make) { return new Promise((ok) => { const d = el('dialog'), close = (v) => { d.close(); d.remove(); ok(v); }; d.oncancel = (e) => { e.preventDefault(); close(); }; d.append(make(close, d)); document.body.append(d); d.showModal(); }); }
 export const sure = (title, text, yes = 'Yes', bad = true) => dialog((close) => el('div', { cls: 'stack' }, el('h2', { textContent: title }), el('p', { textContent: text }), el('div', { cls: 'end' }, btn('Cancel', () => close(false)), btn(yes, () => close(true), bad ? 'bad' : 'main'))));

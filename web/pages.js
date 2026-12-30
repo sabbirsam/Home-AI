@@ -1,4 +1,4 @@
-import { S, bars, btn, card, check, copy, copyBox, del, dialog, el, field, form, get, head, limitsForm, meter, newPass, num, passBox, patch, pick, place, post, state, sure, svg, tableOf, tag, toast, when } from './ui.js';
+import { S, bars, btn, card, check, copy, cols, copyBox, del, dialog, el, field, form, get, head, limitsForm, meter, newPass, num, passBox, patch, pick, place, post, state, sure, svg, tableOf, tag, toast, when } from './ui.js';
 import { qr } from './qr.js';
 const go = (p) => { location.hash = p; };
 
@@ -54,12 +54,12 @@ export async function connect(at) {
   const m = (await get('/api/models')).models, { site, url } = S.me, name = m[0]?.id ?? 'local/MODEL', code = qr(site);
   const pic = code && svg('svg', { class: 'qr', viewBox: `0 0 ${code.length + 8} ${code.length + 8}`, role: 'img', 'aria-label': `QR code for ${site}` }, svg('path', { fill: '#000', 'shape-rendering': 'crispEdges', d: code.flatMap((r, y) => r.map((b, x) => (b ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('') }));
   const env = JSON.stringify({ env: { ANTHROPIC_BASE_URL: site, ANTHROPIC_AUTH_TOKEN: 'YOUR-KEY', ANTHROPIC_API_KEY: '', ANTHROPIC_MODEL: name, ANTHROPIC_DEFAULT_OPUS_MODEL: name, ANTHROPIC_DEFAULT_SONNET_MODEL: name, ANTHROPIC_DEFAULT_HAIKU_MODEL: name } }, null, 2);
-  at.append(head('Connect', 'Make a key first. Then copy what your app asks for.', btn('New key', () => newKey(), 'main')), el('div', { cls: 'two' },
-    card('Speakle', el('div', { cls: 'stack' }, el('p', { textContent: 'AI page, Add an AI, “AI on another PC or server”. Paste the URL and your key. Speakle finds the models by itself.' }), copyBox(url))),
+  at.append(head('Connect', 'Make a key first. Then copy what your app asks for.', btn('New key', () => newKey(), 'main')), cols(
+    [card('Speakle', el('div', { cls: 'stack' }, el('p', { textContent: 'AI page, Add an AI, “AI on another PC or server”. Paste the URL and your key. Speakle finds the models by itself.' }), copyBox(url))),
     card('Phone or another laptop', el('div', { cls: 'stack' }, el('p', { textContent: 'In the same Wi-Fi, open this address or scan the code, and sign in.' }), copyBox(site), pic)),
-    card('Other apps', el('div', { cls: 'stack' }, el('p', { textContent: 'Choose “OpenAI compatible”, or “custom address”.' }), copyBox(url), el('p', { textContent: 'A model name, for example:' }), copyBox(name))),
-    card('VS Code with Claude Code', el('div', { cls: 'stack' }, el('p', { textContent: 'For one project only: save this as .claude/settings.local.json in that project and put your key in. Keep the file out of git. Without the file, Claude is as before.' }), copyBox(env), el('p', { cls: 'hint', textContent: 'It needs a big memory window and sends many requests. Small models are weak at it.' }))),
-    card('Models you can use', m.length ? modelList(m) : el('p', { cls: 'soft', textContent: 'No model yet. The owner adds them.' }))));
+    card('Other apps', el('div', { cls: 'stack' }, el('p', { textContent: 'Choose “OpenAI compatible”, or “custom address”.' }), copyBox(url), el('p', { textContent: 'A model name, for example:' }), copyBox(name)))],
+    [card('VS Code with Claude Code', el('div', { cls: 'stack' }, el('p', { textContent: 'For one project only: save this as .claude/settings.local.json in that project and put your key in. Keep the file out of git. Without the file, Claude is as before.' }), copyBox(env), el('p', { cls: 'hint', textContent: 'It needs a big memory window and sends many requests. Small models are weak at it.' }))),
+    card('Models you can use', m.length ? el('div', { cls: 'long' }, modelList(m)) : el('p', { cls: 'soft', textContent: 'No model yet. The owner adds them.' }))]));
 }
 
 const WORD = { days: 'Day', keys: 'Key', models: 'Model', users: 'User', providers: 'Provider' };
@@ -71,7 +71,7 @@ export async function usage(at, again, all = false) {
     const t = (k) => card(`By ${WORD[k].toLowerCase()}`, u[k].length ? tableOf([WORD[k], 'Requests', 'Tokens in', 'Tokens out'], u[k].map((x) => [x.name, num(x.n), num(x.tin), num(x.tout)])) : el('p', { cls: 'soft', textContent: 'Nothing yet.' }));
     box.replaceChildren(el('div', { cls: 'grid tiles' }, [['Requests', sum('n')], ['Tokens in', sum('tin')], ['Tokens out', sum('tout')]].map(([a, v]) => card(null, el('div', { cls: 'soft', textContent: a }), el('div', { cls: 'num', textContent: num(v) })))),
       card(by === 'n' ? 'Requests' : 'Tokens, in and out', bars(u.days, f, by === 'n' ? 'Requests' : 'Tokens', (x) => (x.name.length === 7 ? new Date(x.name + '-15').toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }) : new Date(x.name + 'T12:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })))),
-      el('div', { cls: 'two' }, all ? t('users') : null, t('keys'), t('models'), all ? t('providers') : null), el('details', { cls: 'card' }, el('summary', { textContent: 'Every day as a table' }), tableOf(['Day', 'Requests', 'Tokens in', 'Tokens out'], [...u.days].reverse().filter((x) => x.n).map((x) => [x.name, num(x.n), num(x.tin), num(x.tout)]))));
+      cols(all ? [t('users'), t('models')] : [t('keys')], all ? [t('keys'), t('providers')] : [t('models')]), el('details', { cls: 'card' }, el('summary', { textContent: 'Every day as a table' }), tableOf(['Day', 'Requests', 'Tokens in', 'Tokens out'], [...u.days].reverse().filter((x) => x.n).map((x) => [x.name, num(x.n), num(x.tin), num(x.tout)]))));
   };
   d.onchange = () => { days = d.value; draw().catch((e) => toast(e.message)); }; b.onchange = () => { by = b.value; draw().catch((e) => toast(e.message)); };
   at.append(head(all ? 'All usage' : 'My usage', 'Only numbers are kept, never what was written.', d, b, link), box); await draw();
@@ -81,5 +81,5 @@ export async function account(at, again) {
   const a = await get('/api/account'), yes = el('button', { cls: 'main', textContent: 'Save new password' }), o = passBox({ autocomplete: 'current-password' }), n = newPass('New password', (ok) => { yes.disabled = !ok; }), f = el('form', { cls: 'stack' }, field('Old password', o), n, yes);
   f.onsubmit = async (e) => { e.preventDefault(); try { await post('/api/account/pass', { old: o.input.value, pass: n.input.value }); o.input.value = ''; n.clear(); toast('Saved. Other devices are signed out.'); again(); } catch (x) { toast(x.message); } };
   const kind = (t = '') => `${/iPhone|iPad/.test(t) ? 'iPhone or iPad' : /Android/.test(t) ? 'Android' : /Windows/.test(t) ? 'Windows' : /Mac/.test(t) ? 'Mac' : 'A device'}, ${/Edg\//.test(t) ? 'Edge' : /Firefox/.test(t) ? 'Firefox' : /Chrome/.test(t) ? 'Chrome' : /Safari/.test(t) ? 'Safari' : 'browser'}`;
-  at.append(head('My account', `Signed in as ${a.name}.`, btn('Sign out', async () => { await post('/api/signout'); location.reload(); })), el('div', { cls: 'two' }, card('Password', f), card('Signed-in devices', el('div', { cls: 'list' }, a.sessions.map((s) => el('div', { cls: 'item' }, el('div', {}, el('strong', { textContent: kind(s.agent) }), s.here && [' ', tag('this one', 'good')], el('div', { cls: 'small soft', textContent: `${s.ip.replace('::ffff:', '')}, last seen ${when(s.seen)}` })), !s.here && btn('Sign out', async () => { await del(`/api/account/sessions/${s.id}`); again(); })))))));
+  at.append(head('My account', `Signed in as ${a.name}.`, btn('Sign out', async () => { await post('/api/signout'); location.reload(); })), cols([card('Password', f)], [card('Signed-in devices', el('div', { cls: 'list' }, a.sessions.map((s) => el('div', { cls: 'item' }, el('div', {}, el('strong', { textContent: kind(s.agent) }), s.here && [' ', tag('this one', 'good')], el('div', { cls: 'small soft', textContent: `${s.ip.replace('::ffff:', '')}, last seen ${when(s.seen)}` })), !s.here && btn('Sign out', async () => { await del(`/api/account/sessions/${s.id}`); again(); })))))]));
 }

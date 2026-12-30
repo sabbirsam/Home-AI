@@ -158,7 +158,7 @@ You as the owner see all drives. To see what Ann sees, sign in with the account 
 
 ## 6d. Status: how the laptop is doing
 - **Status** shows memory, processor, graphics card, temperature and the loaded model, and says in plain words what is wrong.
-- **Use of the graphics card:** "By itself" is right for almost everybody. "Force NVIDIA" puts the whole model on the card or fails. "Vulkan" is another way when the NVIDIA way does not work, and for AMD and Intel. No switch replaces a missing driver.
+- **Use of the graphics card:** "By itself" is right for almost everybody. "Force NVIDIA (CUDA)" puts the whole model on the card or fails. "Vulkan" is not a card but a common way to reach a card of any maker: for AMD and Intel, and when the NVIDIA way does not work. No switch replaces a missing driver.
 - **Test the speed** asks a real question. 20 or more written tokens a second feel quick, under 8 very slow.
 - **From another device:** Keys, Change, "This laptop": *may see* or *may see and repair*. Then `GET /v1/status` answers there. See `docs/API.md`.
 

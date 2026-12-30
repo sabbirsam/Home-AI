@@ -2,6 +2,12 @@
 
 Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
+## Not released yet
+
+### Better
+- No more empty holes between cards on Models, Status, Settings, Providers, Connect and All usage. Each column fills by itself, and the long lists of internet models scroll inside their card.
+- The choices for the graphics card say what they mean, for example what Vulkan is.
+
 ## 1.3.0, 30 December 2026
 
 ### New

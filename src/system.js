@@ -8,9 +8,9 @@ import { No } from './util.js';
 const run = (exe, args, ms = 6000) => new Promise((ok) => { execFile(exe, args, { windowsHide: true, timeout: ms, encoding: 'utf8', maxBuffer: 4e6 }, (e, out) => ok(e ? null : out)); });
 /** How Ollama is told to use the graphics card. Tried with Ollama 0.40 on an NVIDIA card with an AMD chip beside it. */
 export const MODES = {
-  auto: { name: 'By itself', about: 'Ollama looks for the best card. Right for almost everybody.', env: {} },
-  nvidia: { name: 'Force NVIDIA', about: 'Only the NVIDIA card, and the whole model on it. When the model is too big, it fails and does not become slow.', env: { OLLAMA_LLM_LIBRARY: 'cuda_v13', LLAMA_ARG_N_GPU_LAYERS: 'all' } },
-  vulkan: { name: 'Vulkan', about: 'Another way to the card. For AMD and Intel, and when the NVIDIA way does not work.', env: { CUDA_VISIBLE_DEVICES: '-1', OLLAMA_VULKAN: '1', OLLAMA_IGPU_ENABLE: '1' } },
+  auto: { name: 'By itself (recommended)', about: 'Ollama looks for the best card and the best way to it. Right for almost everybody.', env: {} },
+  nvidia: { name: 'Force NVIDIA (CUDA)', about: 'CUDA is NVIDIA’s own way to its cards, and the fastest there. Only the NVIDIA card, and the whole model on it. When the model is too big, it fails and does not become slow.', env: { OLLAMA_LLM_LIBRARY: 'cuda_v13', LLAMA_ARG_N_GPU_LAYERS: 'all' } },
+  vulkan: { name: 'Vulkan (AMD, Intel)', about: 'Vulkan is not a card. It is a common way for programs to reach a card of any maker. Take it for AMD and Intel, or when the NVIDIA way does not work. On NVIDIA it is mostly slower.', env: { CUDA_VISIBLE_DEVICES: '-1', OLLAMA_VULKAN: '1', OLLAMA_IGPU_ENABLE: '1' } },
   cpu: { name: 'Processor only', about: 'Very slow. Only to compare, or when the card is needed for something else.', env: { CUDA_VISIBLE_DEVICES: '-1', GGML_VK_VISIBLE_DEVICES: '-1', OLLAMA_VULKAN: '0' } },
 };
 const n = (x) => { const v = Number(x); return Number.isFinite(v) ? v : null; };
