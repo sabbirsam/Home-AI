@@ -156,9 +156,19 @@ You as the owner see all drives. To see what Ann sees, sign in with the account 
 - **Strict mode:** Status, “Strict mode”. Take the tick away from everything that should stay open. Programs with a window are only asked to close. The services of Windows can only be stopped on the laptop itself, because Windows asks there. After each start of Home AI the ticked programs are closed once more, one minute later. “Switch off” brings power and services back.
 - **Back to default:** beside “Save” under Settings, Models and Status, and “Everything back to default” at the top of Settings. The model folder has its own button, so you do not lose your models by accident.
 
+## 6f. Only the AI, or only the drives
+**Settings, “What Home AI is used for”**. It comes with both.
+- **Only the drives:** a private drive for your home. Chat, models, keys, plugins and usage are gone for everybody, apps with a key get no answer, and Ollama does not run. Then:
+  1. In **Drives of this laptop**, switch on “Access to the drives” and save.
+  2. Under **Drive rights**, choose who sees which drive. Users see only what you give them.
+  Ollama and all models stay stopped, also after a restart. **Status** shows it.
+- **Only the AI:** all drives are closed for everybody, also for you and for the AI in the chat.
+- Nothing is deleted. Chats, keys, models and drive rights are there again when you change it back.
+
 ## 6d. Status: how the laptop is doing
 - **Status** shows memory, processor, graphics card, temperature and the loaded model, and says in plain words what is wrong.
 - **Use of the graphics card:** "By itself" is right for almost everybody. "Force NVIDIA (CUDA)" puts the whole model on the card or fails. "Vulkan" is not a card but a common way to reach a card of any maker: for AMD and Intel, and when the NVIDIA way does not work. No switch replaces a missing driver.
+- **Stop the model now** (card “Model in memory”) frees the memory and the graphics card. The next question loads the model again. To keep the AI stopped, use “Only the drives” (6f).
 - **Test the speed** asks a real question. 20 or more written tokens a second feel quick, under 8 very slow.
 - **From another device:** Keys, Change, "This laptop": *may see* or *may see and repair*. Then `GET /v1/status` answers there. See `docs/API.md`.
 

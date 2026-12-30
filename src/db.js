@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS devuse(day TEXT NOT NULL, dev TEXT NOT NULL, what TEX
 CREATE INDEX IF NOT EXISTS days_key ON days(key, day);
 CREATE INDEX IF NOT EXISTS days_user ON days(user, day);`;
 
-export const START = { signup: true, keysEach: 20, limits: { minute: 20, day: 500, tokensDay: 200000, tokensMonth: null, netDay: 20, once: 2 }, window: 16384, keep: '30m', think: false, ollamaExe: '', ollamaModels: '', hosts: [], address: '', newDevices: 'allow', switchOn: true, switchTo: [], graphics: 'auto', model: '', hidden: [], strict: { on: false, names: [], services: [], plan: '' } };
+export const START = { use: 'both', signup: true, keysEach: 20, limits: { minute: 20, day: 500, tokensDay: 200000, tokensMonth: null, netDay: 20, once: 2 }, window: 16384, keep: '30m', think: false, ollamaExe: '', ollamaModels: '', hosts: [], address: '', newDevices: 'allow', switchOn: true, switchTo: [], graphics: 'auto', model: '', hidden: [], strict: { on: false, names: [], services: [], plan: '' } };
 
 export class Db {
   constructor(dir) {

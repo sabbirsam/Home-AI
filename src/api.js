@@ -21,7 +21,7 @@ export function api(app) {
   const userOut = (u) => ({ id: u.id, name: u.name, role: u.role, state: u.state, made: u.made, seen: u.seen, own: json(u.limits, {}), files: u.role === 'owner' ? null : readWho(json(u.files || '{}', {})), limits: keys.ofUser(u), use: db.used('user', u.id), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', u.id).n });
   const urls = () => { const s = db.settings, l = addresses(), at = s.address || (l[0] ? `http://${l[0].ip}:${app.port}` : `http://localhost:${app.port}`); return { site: at, url: at + '/v1', others: l.map((x) => ({ name: x.name, url: `http://${x.ip}:${app.port}` })) }; };
 
-  on('GET', '/api/me', (c) => { if (c.user) { const s = db.one('SELECT made, until FROM sessions WHERE hash=?', sha(c.token)); if (s && s.until - s.made > 864e5 && s.until - Date.now() < accounts.stay - 864e5) { db.run('UPDATE sessions SET until=? WHERE hash=?', Date.now() + accounts.stay, sha(c.token)); cookie(c, c.token, accounts.stay / 1000); } } return { setup: accounts.empty, local: c.local, signup: db.settings.signup, user: c.user ? { id: c.user.id, name: c.user.name, role: c.user.role, drives: files.set.on && (c.user.role === 'owner' || hasAny(whoOf(c.user))) } : null, limits: LIMITS, ...(c.user ? urls() : {}) }; }, 'all');
+  on('GET', '/api/me', (c) => { if (c.user) { const s = db.one('SELECT made, until FROM sessions WHERE hash=?', sha(c.token)); if (s && s.until - s.made > 864e5 && s.until - Date.now() < accounts.stay - 864e5) { db.run('UPDATE sessions SET until=? WHERE hash=?', Date.now() + accounts.stay, sha(c.token)); cookie(c, c.token, accounts.stay / 1000); } } return { setup: accounts.empty, local: c.local, signup: db.settings.signup, use: db.settings.use, user: c.user ? { id: c.user.id, name: c.user.name, role: c.user.role, drives: files.set.on && (c.user.role === 'owner' || hasAny(whoOf(c.user))) } : null, limits: LIMITS, ...(c.user ? urls() : {}) }; }, 'all');
   on('POST', '/api/setup', async (c) => { if (!accounts.empty) throw new No(409, 'There is an owner already.'); if (!c.local) throw new No(403, 'The first account can only be made on the laptop Home AI runs on.'); return enter(c, await accounts.add(c.body.name, c.body.pass, 'owner', 'on'), true); }, 'all');
   on('POST', '/api/signin', async (c) => enter(c, await accounts.signIn(c.body.name, c.body.pass, c.ip), c.body.stay === true), 'all');
   on('POST', '/api/signup', async (c) => {
@@ -58,6 +58,7 @@ export function api(app) {
   on('GET', '/api/status', async (c) => { OWNER(c); return { ...(await sys.now()), modes: Object.entries(MODES).map(([id, m]) => ({ id, name: m.name, about: m.about })) }; });
   on('POST', '/api/status', async (c) => { OWNER(c); return sys.repair(c.body, c.user.name); });
   on('POST', '/api/status/speed', async (c) => { OWNER(c); return sys.test(c.body.model, c.user); });
+  on('POST', '/api/status/unload', (c) => { OWNER(c); return sys.unload(c.user.name); });
   on('GET', '/api/status/log', (c) => { OWNER(c); return { log: sys.log() }; });
   const slow = () => (ollama.device && !ollama.device.card ? slowWhy({ device: ollama.device, exe: ollama.exe, gpu: pc().gpu, all: cardsNow() }) : ''); app.slow = slow;
   on('GET', '/api/home', async (c) => ({ slow: slow(), use: db.used('user', c.user.id), limits: keys.ofUser(c.user), keys: db.one('SELECT count(*) n FROM keys WHERE user=?', c.user.id).n, running: await ollama.alive(), why: ollama.why, loaded: await ollama.loaded(), ...(c.user.role === 'owner' ? { waits: db.one("SELECT count(*) n FROM users WHERE state='wait'").n, sources: providers.all().map((p) => ({ name: p.name, home: p.kind === 'ollama', on: p.state === 'on' })) } : {}) }));
@@ -178,6 +179,7 @@ export function api(app) {
   own('GET', '/api/settings', () => ({ settings: db.settings, exe: ollama.exe, folder: ollama.folder, free: freeDisk(ollama.folder), port: app.port, pc: pc(), ...urls(), backups: app.backups, version: app.version }));
   own('PATCH', '/api/settings', async (c) => {
     const b = c.body, s = {}, was = db.settings;
+    if ('use' in b) { if (!['both', 'ai', 'drives'].includes(b.use)) throw new No(400, 'Choose both, ai or drives.'); if (b.use === 'drives' && files.why) throw new No(400, files.why); s.use = b.use; }
     if ('signup' in b) s.signup = b.signup === true; if ('newDevices' in b) s.newDevices = b.newDevices === 'ask' ? 'ask' : 'allow'; if ('think' in b) s.think = b.think === true;
     if ('model' in b) { const m = str(b.model, 250); if (m) providers.find(m, c.user, null); s.model = m; } if (Array.isArray(b.hidden)) s.hidden = [...new Set(b.hidden.map((x) => str(x, 250)).filter((x) => x.startsWith('local/')))].slice(0, 200);
     if ('switchOn' in b) s.switchOn = b.switchOn === true; if (Array.isArray(b.switchTo)) s.switchTo = b.switchTo.map((x) => str(x, 250)).filter(Boolean).slice(0, 100);
@@ -188,18 +190,19 @@ export function api(app) {
     if ('address' in b) { const a = str(b.address, 200); if (a) { let u; try { u = new URL(a); } catch { throw new No(400, 'The address is not valid.'); } s.address = u.origin; } else s.address = ''; }
     if ('ollamaModels' in b) { const f = str(b.ollamaModels, 400); if (f && (!path.isAbsolute(f) || !fs.existsSync(f))) throw new No(400, 'This model folder does not exist.'); s.ollamaModels = f; }
     if ('ollamaExe' in b) { const f = str(b.ollamaExe, 400); if (f && (!/(^|[\\/])ollama(\.exe)?$/i.test(f) || !path.isAbsolute(f) || !fs.existsSync(f))) throw new No(400, 'Choose the program ollama.exe.'); s.ollamaExe = f; }
-    if (('ollamaModels' in s || 'ollamaExe' in s) && ollama.pull && !ollama.pull.done) throw new No(409, 'A model is being downloaded. Wait, or stop it first.');
-    db.setting(s); db.log(c.user.name, 'Settings changed', Object.keys(s).join(', '));
-    if (['ollamaModels', 'ollamaExe', 'window', 'keep'].some((k) => k in s && s[k] !== was[k])) await ollama.again();
+    if (('ollamaModels' in s || 'ollamaExe' in s || s.use === 'drives') && ollama.pull && !ollama.pull.done) throw new No(409, 'A model is being downloaded. Wait, or stop it first.');
+    db.setting(s); db.log(c.user.name, 'Settings changed', s.use ? `Home AI is used for: ${{ both: 'AI and drives', ai: 'only the AI', drives: 'only the drives' }[s.use]}` : Object.keys(s).join(', '));
+    if (s.use === 'drives' && was.use !== 'drives') app.endAi();
+    if (['ollamaModels', 'ollamaExe', 'window', 'keep'].some((k) => k in s && s[k] !== was[k]) || (s.use ?? was.use) === 'drives' !== (was.use === 'drives')) await ollama.again();
     return { ok: true, why: ollama.why };
   });
   /** Back to how Home AI came. The model folder and the program stay with “all”, so nobody loses their models by this. */
-  const GROUPS = { ollama: ['window', 'keep', 'think'], graphics: ['graphics'], accounts: ['signup', 'keysEach'], devices: ['newDevices'], limits: ['limits'], address: ['address'], models: ['model', 'hidden', 'switchOn', 'switchTo'], drives: ['files'], places: ['ollamaModels', 'ollamaExe'] };
+  const GROUPS = { use: ['use'], ollama: ['window', 'keep', 'think'], graphics: ['graphics'], accounts: ['signup', 'keysEach'], devices: ['newDevices'], limits: ['limits'], address: ['address'], models: ['model', 'hidden', 'switchOn', 'switchTo'], drives: ['files'], places: ['ollamaModels', 'ollamaExe'] };
   own('POST', '/api/settings/reset', async (c) => {
     const g = str(c.body.what, 20), l = g === 'all' ? Object.keys(GROUPS).filter((x) => x !== 'places') : Object.hasOwn(GROUPS, g) ? [g] : null; if (!l) throw new No(400, 'This cannot be set back.'); const was = db.settings, notes = [];
     if (ollama.pull && !ollama.pull.done && l.some((x) => ['ollama', 'graphics', 'places'].includes(x))) throw new No(409, 'A model is being downloaded. Wait, or stop it first.');
     if (g === 'all' && was.strict.on) notes.push(...(await app.strict.off(c.local, c.user.name)).notes); db.unset(l.flatMap((x) => GROUPS[x])); if (l.includes('drives')) files.lock(db); db.log(c.user.name, 'Settings back to default', g === 'all' ? 'everything' : g);
-    const now = db.settings; if (['ollamaModels', 'ollamaExe', 'window', 'keep', 'graphics'].some((k) => now[k] !== was[k])) await ollama.again(); return { ok: true, why: ollama.why, notes };
+    const now = db.settings; if (['ollamaModels', 'ollamaExe', 'window', 'keep', 'graphics'].some((k) => now[k] !== was[k]) || (was.use === 'drives' && now.use !== 'drives')) await ollama.again(); return { ok: true, why: ollama.why, notes };
   });
   own('POST', '/api/ollama/again', async () => { await ollama.again(); return { ok: !ollama.why, why: ollama.why }; });
   app.chats.routes({ on, disk, app }); app.plugins.routes({ on, again });

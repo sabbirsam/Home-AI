@@ -4,6 +4,10 @@
 
 Your questions stay at home. No cloud account, no subscription, no packages to install.
 
+[![Watch the video: Home AI in action](docs/video.jpg)](https://youtu.be/HwcBu28TYy4)
+
+*Press the picture to watch the video on YouTube.*
+
 ![The chat asks before it changes a file](docs/chat.png)
 
 ## What it does
@@ -32,6 +36,9 @@ Your questions stay at home. No cloud account, no subscription, no packages to i
 - Open the drives of the laptop from your phone: previews, videos, a music player, a look into zip and Office files, search.
 - Rights for each user, drive and folder: only look, download, write, or also delete. Deleted things stay in a bin for 30 days.
 
+**Only what you need**
+- Use Home AI for the AI and the drives, only for the AI, or only to share drives at home. One choice under Settings, and nothing is deleted when you change it.
+
 **Status**
 - Memory, processor, graphics card, temperature, what lies where, a speed test, and plain words when something is wrong.
 - Choose how the graphics card is used: by itself, forced NVIDIA, Vulkan (AMD, Intel) or the processor.
@@ -44,7 +51,7 @@ Your questions stay at home. No cloud account, no subscription, no packages to i
 
 - Windows 10 or 11, 64 bit
 - 16 GB memory, and best a graphics card with 6 GB or more. NVIDIA is tested. AMD and Intel go through Ollama and Vulkan and are not tested yet. Without a card it works, but very slowly
-- [Ollama](https://ollama.com/download)
+- [Ollama](https://ollama.com/download). Not needed when you only share drives
 - Room for models: 2.5 to 20 GB each, best on a fast internal drive
 
 | Graphics memory | A good start |

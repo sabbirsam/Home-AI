@@ -22,6 +22,8 @@ import { No, addresses, here, loopback, sha, str } from './util.js';
 import { Voice } from './voice.js';
 
 const BIG = 25 * 1024 * 1024, TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+/** What belongs to the AI and what to the drives. The owner can switch one of them off under Settings, and then it is closed here, not only hidden on the page. */
+const AI = /^\/api\/((chats|projects|voice|plugins|skills|conns|models|keys|allkeys|usage|usage\.csv|recent|home|providers|offers|picks|own|local|library|pull|byhand|ollama)(\/|$)|account\/model$|status\/(speed|unload)$)/, DRIVES = /^\/api\/(files|access)(\/|$)/;
 const read = (req, most) => new Promise((ok, no) => { let n = 0, big = false; const l = []; req.on('data', (c) => { n += c.length; if (n > most) { if (!big) { big = true; l.length = 0; no(new No(413, 'This is too big.')); } } else l.push(c); }); req.on('end', () => ok(Buffer.concat(l))); req.on('error', no); req.on('aborted', () => no(new No(499, 'The app went away.'))); });
 
 /** o: root (the folder of everything), data, port, host, net (for tests), proxy (behind Caddy). */
@@ -36,6 +38,7 @@ export async function start(o) {
   const news = (app.news = new News()); db.ring = (what, user) => news.ring(what, user);
   const brake = new Brake(), live = new Map(); // answers that run now, by key
   app.end = (key) => { for (const x of live.get(key) ?? []) x.res.destroy(); };
+  app.endAi = () => { for (const [k, s] of live) if (k !== 'news') for (const x of s) x.res.destroy(); for (const j of app.chats.jobs.values()) j.stop(); app.voice.stop(); };
   app.endUser = (id) => { for (const s of live.values()) for (const x of s) if (x.user === id) x.res.destroy(); };
   app.endDevice = (id) => { for (const s of live.values()) for (const x of s) if (x.dev === id) x.res.destroy(); };
   const track = (key, user, res, dev, model = '') => { const s = live.get(key) ?? new Set(), x = { user, res, dev, model, at: Date.now() }; live.set(key, s); s.add(x); if (model) news.ring('now'); return () => { s.delete(x); if (!s.size) live.delete(key); if (model) news.ring('now'); }; };
@@ -51,6 +54,7 @@ export async function start(o) {
   async function apps(c) { // for apps, with a key
     const { req, res, url, ip } = c, p = url.pathname, mcp = /^\/mcp(?:\/([\w-]{1,60}))?$/.exec(p), style = p.startsWith('/v1/messages') ? 'anthropic' : 'openai';
     try {
+      if (db.settings.use === 'drives' && p !== '/v1/status') throw new No(403, 'The AI is switched off on this server. It is used only for the drives.');
       const dev = await app.devices.allow(c, 'ai'); brake.check(`key ${ip}`);
       const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1], given = bearer ?? req.headers['x-api-key']; let k;
       if (!given) throw new No(401, 'A key is needed. Make one on the website of Home AI.');
@@ -86,9 +90,10 @@ export async function start(o) {
       if (req.method !== 'GET') { const from = req.headers.origin; if (req.headers['x-home-ai'] !== '1' || (from && new URL(from).host !== req.headers.host)) throw new No(403, 'This did not come from the website of Home AI.'); c.body = raw ? {} : JSON.parse((await read(req, /^\/api\/(chats|skills)/.test(url.pathname) ? BIG : 200_000)).toString() || '{}') ?? {}; if (typeof c.body !== 'object') throw new No(400, 'This is not valid.'); }
       if (!r) throw new No(404, 'This page does not exist.');
       if (r.who !== 'all') { if (!c.user) throw new No(401, 'Please sign in.'); }
+      const use = db.settings.use; if (use === 'drives' && AI.test(url.pathname)) throw new No(403, 'The AI is switched off on this server. It is used only for the drives.', { code: 'use' }); if (use === 'ai' && DRIVES.test(url.pathname)) throw new No(403, 'The drives are switched off on this server. It is used only for the AI.', { code: 'use' });
       c.at = Object.fromEntries(Object.entries(r.re.exec(url.pathname).groups ?? {}).map(([k, v]) => [k, decodeURIComponent(v)]));
       const out = await r.f(c); if (!res.headersSent) send(res, 200, out);
-    } catch (e) { const no = e instanceof No ? e : e instanceof SyntaxError || e instanceof URIError ? new No(400, 'This is not valid.') : null; if (!no) app.fail(e); if (raw && !req.readableEnded) { res.setHeader('connection', 'close'); req.resume(); } send(res, no?.status === 499 ? 400 : no?.status ?? 500, { error: no?.message ?? 'Something went wrong in Home AI.', ...(no?.code === 'device' ? { device: true } : {}) }); }
+    } catch (e) { const no = e instanceof No ? e : e instanceof SyntaxError || e instanceof URIError ? new No(400, 'This is not valid.') : null; if (!no) app.fail(e); if (raw && !req.readableEnded) { res.setHeader('connection', 'close'); req.resume(); } send(res, no?.status === 499 ? 400 : no?.status ?? 500, { error: no?.message ?? 'Something went wrong in Home AI.', ...(no?.code === 'device' ? { device: true } : no?.code === 'use' ? { use: db.settings.use } : {}) }); }
   }
   app.fail = (e) => { try { const d = path.join(o.root, 'logs'); fs.mkdirSync(d, { recursive: true }); const f = path.join(d, 'errors.log'); if (fs.existsSync(f) && fs.statSync(f).size > 2e6) fs.renameSync(f, f + '.old'); fs.appendFileSync(f, `${new Date().toISOString()} ${e?.stack ?? e}\n`); } catch { /* no place to write */ } if (o.loud) console.error(e); };
 

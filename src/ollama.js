@@ -25,6 +25,7 @@ export class Ollama {
   async alive() { try { return (await fetch(this.url + '/api/version', { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; } }
   start() { return (this.starting ??= this.begin().finally(() => { this.starting = null; })); }
   async begin() {
+    if (this.o.settings().use === 'drives') { this.orphan(); this.why = 'The AI is switched off under Settings.'; return; }
     if (this.o.off) return; if (this.child && (await this.alive())) return;
     const exe = this.exe; this.why = '';
     if (!exe) { this.why = 'Ollama is not installed yet, or its folder is not known. Choose it under Settings.'; return; }
@@ -61,6 +62,11 @@ export class Ollama {
       out.push({ model: m.name.replace(/:latest$/, ''), size: m.size, created: Math.round(Date.parse(m.modified_at) / 1000) || 0, window: Math.min(this.o.settings().window, i.most), tools: i.can.includes('tools'), sees: i.can.includes('vision'), think: i.can.includes('thinking'), params: i.params });
     }
     return out;
+  }
+  /** Takes the model out of the memory now. An answer that is being written is finished first. Gives the names that are still there. */
+  async unload(ms = 6000) {
+    for (const m of await this.loaded()) await this.ask('/api/generate', { model: m.name, keep_alive: 0 }).catch(() => {});
+    for (const end = Date.now() + ms; ;) { const l = await this.loaded(); if (!l.length || Date.now() > end) return l.map((m) => m.name); await wait(250); }
   }
   async loaded() { return ((await this.ask('/api/ps', null, 2000).catch(() => null))?.models ?? []).map((m) => ({ name: m.name, size: m.size, gpu: m.size ? Math.round((100 * (m.size_vram ?? 0)) / m.size) : 0 })); }
   /** Another Ollama on this laptop that holds a model right now, for example the one of Speakle. Both want the same graphics card. */

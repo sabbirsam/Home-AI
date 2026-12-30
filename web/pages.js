@@ -50,9 +50,11 @@ export async function newKey(then, only) {
 
 /** Every model with its provider: talk to it, or make a key for it. */
 export const modelList = (m) => el('div', { cls: 'list' }, m.map((x) => el('div', { cls: 'item' }, el('div', {}, el('div', { cls: 'mono', textContent: x.id }), el('div', { cls: 'row small' }, tag(x.from), place(x.home), x.tools === false && tag('talks only', 'warn'))), el('div', { cls: 'row' }, btn('Chat', () => { S.wish = x.id; go('chat'); }), btn('Make a key', () => newKey(null, x.id), 'main')))));
+const qrPic = (code, site) => svg('svg', { class: 'qr', viewBox: `0 0 ${code.length + 8} ${code.length + 8}`, role: 'img', 'aria-label': `QR code for ${site}` }, svg('path', { fill: '#000', 'shape-rendering': 'crispEdges', d: code.flatMap((r, y) => r.map((b, x) => (b ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('') }));
 export async function connect(at) {
+  if (S.me.use === 'drives') { const c = qr(S.me.site); return void at.append(head('Connect', 'Open the shared drives on another device.'), cols([card('Phone or another laptop', el('div', { cls: 'stack' }, el('p', { textContent: 'In the same Wi-Fi, open this address or scan the code, and sign in.' }), copyBox(S.me.site), c && qrPic(c, S.me.site)))])); }
   const m = (await get('/api/models')).models, { site, url } = S.me, name = m[0]?.id ?? 'local/MODEL', code = qr(site);
-  const pic = code && svg('svg', { class: 'qr', viewBox: `0 0 ${code.length + 8} ${code.length + 8}`, role: 'img', 'aria-label': `QR code for ${site}` }, svg('path', { fill: '#000', 'shape-rendering': 'crispEdges', d: code.flatMap((r, y) => r.map((b, x) => (b ? `M${x + 4} ${y + 4}h1v1h-1z` : ''))).join('') }));
+  const pic = code && qrPic(code, site);
   const env = JSON.stringify({ env: { ANTHROPIC_BASE_URL: site, ANTHROPIC_AUTH_TOKEN: 'YOUR-KEY', ANTHROPIC_API_KEY: '', ANTHROPIC_MODEL: name, ANTHROPIC_DEFAULT_OPUS_MODEL: name, ANTHROPIC_DEFAULT_SONNET_MODEL: name, ANTHROPIC_DEFAULT_HAIKU_MODEL: name } }, null, 2);
   at.append(head('Connect', 'Make a key first. Then copy what your app asks for.', btn('New key', () => newKey(), 'main')), cols(
     [card('Speakle', el('div', { cls: 'stack' }, el('p', { textContent: 'AI page, Add an AI, “AI on another PC or server”. Paste the URL and your key. Speakle finds the models by itself.' }), copyBox(url))),

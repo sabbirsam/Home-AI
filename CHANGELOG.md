@@ -4,6 +4,10 @@ Newest first. Versions follow [Semantic Versioning](https://semver.org).
 
 ## Not released yet
 
+### New
+- **What Home AI is used for** (Settings): AI and drives, only the AI, or only the drives. The part that is off is closed on the server, its pages are gone, and with only the drives Ollama does not run. It comes with both, and nothing is deleted.
+- **Stop the model now** (Status): frees the memory and the graphics card until the next question.
+
 ### Better
 - No more empty holes between cards on Models, Status, Settings, Providers, Connect and All usage. Each column fills by itself, and the long lists of internet models scroll inside their card.
 - The choices for the graphics card say what they mean, for example what Vulkan is.

@@ -12,7 +12,7 @@ export const icon = (kind) => svg('svg', { class: `ico ${kind}`, viewBox: '0 0 2
 export const btn = (text, f, cls = '', o = {}) => { const b = el('button', { type: 'button', cls, textContent: text, ...o }); b.onclick = async () => { b.disabled = true; try { await f(b); } catch (e) { toast(e.message); } finally { b.disabled = false; } }; return b; };
 export async function ask(how, p, body) {
   let r; try { r = await fetch(p, { method: how, headers: { 'x-home-ai': '1', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined }); } catch { throw new Error('Home AI does not answer. Is the laptop on, and are you in the same Wi-Fi?'); }
-  const j = await r.json().catch(() => ({})); if (r.status === 401 && S.me?.user) { S.me.user = null; S.again?.(); } if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`); return j;
+  const j = await r.json().catch(() => ({})); if (r.status === 401 && S.me?.user) { S.me.user = null; S.again?.(); } if (j.use && S.me?.use && j.use !== S.me.use) location.reload(); if (!r.ok) throw new Error(j.error ?? `Error ${r.status}`); return j;
 }
 export const get = (p) => ask('GET', p), post = (p, b = {}) => ask('POST', p, b), patch = (p, b) => ask('PATCH', p, b), del = (p) => ask('DELETE', p);
 let clock; export function toast(t) { document.querySelector('.toast')?.remove(); const n = el('div', { cls: 'toast', role: 'status', textContent: t }); (document.querySelector('dialog[open]') ?? document.body).append(n); clearTimeout(clock); clock = setTimeout(() => n.remove(), 5000); }

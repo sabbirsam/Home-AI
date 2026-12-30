@@ -27,7 +27,8 @@ export class Files {
   constructor(o) { this.o = o; this.known = { key: '', list: [] }; this.cap = 'full'; this.who = null; }
   /** The same, for a device that may do less. */
   as(cap, who = null) { const f = Object.create(this); f.cap = cap; f.who = who; return f; }
-  get set() { return { ...START, ...this.o.db.settings.files }; }
+  /** Used only for the AI: then the drives are closed everywhere, whatever stands in their own card. */
+  get set() { const s = this.o.db.settings; return { ...START, ...s.files, ...(s.use === 'ai' ? { on: false } : {}) }; }
   get why() { return this.o.off || (process.platform === 'win32' ? '' : 'This works only on Windows.'); }
   /** All drives that are there now, also a pen drive that was just put in. */
   async disks() {
